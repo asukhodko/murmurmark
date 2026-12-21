@@ -35,6 +35,7 @@ git ls-files -co --exclude-standard -z -- '*.swift' | xargs -0 swiftlint lint --
 "$python_bin" scripts/check-reference-conditioned-target-me-separation-v2.py
 "$python_bin" scripts/check-pre-asr-residual-echo-ceiling-map-v1.py
 "$python_bin" scripts/check-alignment-echo-path-model-v3.py
+"$python_bin" scripts/check-adaptive-reference-alignment.py
 "$python_bin" scripts/check-multi-component-residual-separator-v1.py
 "$python_bin" scripts/check-stronger-offline-target-speaker-separator-prerequisites-v1.py
 "$python_bin" scripts/check-sepformer-four-stem-target-me-qualification-v1.py
