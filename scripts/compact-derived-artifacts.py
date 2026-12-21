@@ -441,11 +441,29 @@ def verified_read_view(session: Path) -> tuple[str, dict[Path, dict[str, Any]]] 
         bound[path] = identity
     check = subprocess.run(
         [sys.executable, str(Path(__file__).with_name("verify-transcript-read-view.py")),
-         str(session), "--verify-only", "--expected-generation", generation],
+         str(session), "--verify-only", "--for-archive", "--expected-generation", generation],
         timeout=30, capture_output=True, check=False,
     )
-    if check.returncode != 0 or sha256_file(pointer) != bound[pointer]["sha256"]:
+    if check.returncode != 0:
+        reason = check.stderr.decode(errors="replace").strip()
+        if re.fullmatch(r"read_view_[a-z_]{1,48}", reason):
+            raise ValueError(reason)
         raise ValueError("read_view_not_current")
+    if sha256_file(pointer) != bound[pointer]["sha256"]:
+        raise ValueError("read_view_generation_changed")
+    # Bind the actual publication inputs too, including the provisional pair and
+    # review decisions that selected_paths() does not otherwise retain.
+    for row in data["basis"]["inputs"]:
+        path = Path(row["path"])
+        if (not path.is_relative_to(session) or path.resolve() != path
+                or path.suffix not in {".json", ".jsonl", ".md", ".txt"}):
+            raise ValueError("invalid_read_view_input")
+        if row["sha256"] is None and not os.path.lexists(path):
+            continue
+        identity = path_identity(path, session, hash_content=True)
+        if identity["sha256"] != row["sha256"]:
+            raise ValueError("read_view_inputs_changed")
+        bound[path] = identity
     return generation, bound
 
 

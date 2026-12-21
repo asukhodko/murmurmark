@@ -82,6 +82,35 @@ def main():
             assert (session / "dialogue.json").read_bytes() == before
             pointer = session / V.DIRECTORY / "selection.json"
             saved_pointer = pointer.read_bytes()
+            # A release installation may move the code but not the session inputs.
+            release = session.parent / "release" / "scripts"
+            release.mkdir(parents=True, exist_ok=True)
+            installed = tuple(release / p.name for p in V.review.QUEUE_IMPLEMENTATIONS)
+            for target, source in zip(installed, V.review.QUEUE_IMPLEMENTATIONS):
+                target.write_bytes(source.read_bytes())
+            with patch.object(V.review, "QUEUE_IMPLEMENTATIONS", installed):
+                assert V.review.read_queue_snapshot(session) is None
+                assert V.verified_path(session, outcome) == path
+                installed[-1].write_bytes(b"changed")
+                assert V.verified_path(session, outcome) is None
+            # Self-consistent hashes do not prove that the rendered content came
+            # from the saved inputs. Simulate an older, incorrect projector.
+            with patch.object(V, "render", return_value="missing review warnings"):
+                V.materialize(session, outcome)
+            assert V.verified_path(session, outcome) is None
+            assert V.materialize(session, outcome) == result
+            with patch.object(V, "project", return_value=[]):
+                V.materialize(session, outcome)
+            assert V.verified_path(session, outcome) is None
+            assert V.materialize(session, outcome) == result
+            for index in (0, 1):
+                bad = V.basis(session, outcome)
+                bad["implementations"][index]["sha256"] = "0" * 64
+                with patch.object(V, "basis", return_value=bad):
+                    V.materialize(session, outcome)
+                assert V.verified_path(session, outcome) is None
+            assert V.materialize(session, outcome) == result
+            assert pointer.read_bytes() == saved_pointer
             original_write = V.atomic_write
 
             def interrupt_markdown(path, data):

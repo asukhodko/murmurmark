@@ -52,7 +52,9 @@ def verified_receipt(session: Path) -> dict | None:
             return None
     for row in receipt["retained_outputs"]:
         path = selector.resolve_session_path(session, row.get("path"))
-        if path is None or not selector.same_identity({**row, "exists": True}, path):
+        # Empty review queues are valid files. A missing size or file is not.
+        if (path is None or path != session / row["path"] or not path.is_file()
+                or path.stat().st_size != row.get("bytes") or selector.sha256_file(path) != row.get("sha256")):
             return None
     return receipt
 

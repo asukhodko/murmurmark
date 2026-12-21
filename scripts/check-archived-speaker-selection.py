@@ -179,16 +179,110 @@ class ArchivedReadViewTests(unittest.TestCase):
         selection["selected_transcript"]["bytes"] = (self.s / "transcript.md").stat().st_size
         write_json(pointer, selection)
         outcome["summary"] = {"transcript_path": "transcript.md"}
-        write_json(self.s / "derived/outcome/outcome.json", outcome)
         write_json(self.s / "derived/synthesis-simple/extractive/quality_verdict.json",
                    {"selected_transcript_profile": outcome["selected_profile"]})
         self.pub = archive.view.materialize(self.s, outcome)
+        self.outcome_path = self.s / "derived/outcome/outcome.json"
+        write_json(self.outcome_path, {**outcome, "transcript_read_view": self.pub})
         pf = archive.load_script("preflight-recording-storage")
         self.compactor = pf.compaction
         self.args = pf.compaction_args(self.s, pf.compaction.TRANSCRIPT_ONLY_MODE)
 
     def apply(self):
         return self.compactor.process_session(self.s, self.args, pins=set(), pin_sources=[])
+
+    def publish_old_version(self, *, with_evidence=True):
+        view = archive.view
+        m = archive.load_script("materialize-provisional-speaker-transcript")
+        reader = archive.load_script("evaluate-outcome")
+        readiness = self.s / "derived/readiness/session_readiness.json"
+        write_json(readiness, {"schema": m.READINESS_SCHEMA, "selected_profile": "fixture",
+                              "outputs": {"transcript": {"path": "transcript.md"},
+                                          "clean_dialogue": {"path": "dialogue.json"}}})
+        if with_evidence:
+            directory = self.s / m.CANONICAL_V1
+            raw = m.identity(self.s / "audio/remote/000001.caf", self.s)
+            wav = self.s / "derived/asr/remote.wav"
+            wav.parent.mkdir(parents=True, exist_ok=True)
+            wav.write_bytes(b"synthetic remote")
+            write_json(directory / "report.json", {
+                "schema": m.V1_REPORT_SCHEMA, "decision": "DO_NOT_PUBLISH",
+                "implementation": {"fingerprint": {"sha256": view.sha(m.V1_IMPLEMENTATION)}},
+                "source": {"profile": "fixture", "dialogue": m.identity(self.s / "dialogue.json", self.s),
+                           "raw_remote_before": raw, "raw_remote_after": raw, "remote_audio": m.identity(wav, self.s)},
+                "clusters": [{"cluster": 7, "unit_count": 10, "speech_sec": 70, "span_sec": 70,
+                              "cohesion_median": 0.94, "first_start": 0.0}]})
+            self.attribution = directory / "utterance_attribution.jsonl"
+            self.attribution.write_text('{"utterance_id": "r", "cluster": 7}\n')
+            write_json(directory / "artifact_manifest.json", {
+                "schema": m.V1_MANIFEST_SCHEMA,
+                "artifacts": {p.name: view.sha(p) for p in (directory / "report.json", self.attribution)}})
+        selection = m.materialize(SimpleNamespace(session=self.s, out_dir=view.PROVISIONAL.parent, cached_only=True))
+        self.assertEqual(selection["state"], "provisional" if with_evidence else "unavailable")
+        selection["implementation"].update(bytes=56016, sha256="c4c538271fc1cd8a93669f10ca4b0f8fbe2af8b1c1bd346efd11f138e232dc93")
+        selection["semantic_fingerprint"] = m.sha256_bytes(m.compact_json_bytes(m.semantic_basis(selection)))
+        write_json(self.s / view.PROVISIONAL, selection)
+        outcome = view.read(self.outcome_path)
+        outcome["speaker_resolution"] = reader.speaker_selection_result(
+            self.s, "fixture", selection, m.SELECTION_SCHEMA, {"provisional", "unavailable"})
+        basis = view.basis(self.s, outcome)
+        for item in basis["implementations"]:
+            item["path"] = "/former/release/scripts/" + item["path"]
+        basis["implementations"][0]["sha256"] = "79abc33f47b46830fdb386f872aca5ec71d69336917152ba8f79505d968d3a95"
+        with patch.object(view, "basis", return_value=basis):
+            self.pub = view.materialize(self.s, outcome)
+        write_json(self.outcome_path, {**outcome, "transcript_read_view": self.pub})
+
+    def test_legacy_replay_preserves_but_does_not_promote(self):
+        self.publish_old_version()
+        command = [sys.executable, str(ROOT / "scripts/verify-transcript-read-view.py"),
+                   str(self.s), "--verify-only", "--expected-generation", self.pub["generation"]]
+        self.assertEqual(subprocess.run(command, capture_output=True).returncode, 2)
+        self.assertEqual(subprocess.run(command + ["--for-archive", "--print-path"], capture_output=True).returncode, 2)
+        saved = {path: path.read_bytes() for path in (self.outcome_path, self.s / archive.view.PROVISIONAL,
+                                                     self.s / self.pub["path"])}
+        manifest, code = self.apply()
+        self.assertEqual(code, 0, manifest["eligibility"])
+        self.assertFalse((self.s / "audio/remote/000001.caf").exists())
+        self.assertTrue(archive.verified_read_view(self.s, self.pub["generation"]))
+        for path, data in saved.items():
+            self.assertEqual(path.read_bytes(), data)
+
+    def test_legacy_absence_stays_unavailable(self):
+        view = archive.view
+        template = self.s / view.PLAN / "review_decisions.template.jsonl"
+        decisions = self.s / view.PLAN / "review_decisions.jsonl"
+        template.write_bytes(b"")
+        decisions.write_bytes(b"")
+        write_json(self.s / view.PLAN / "review_decisions_progress.json",
+                   {"queue_snapshot": view.review.queue_snapshot([], template, decisions)})
+        self.publish_old_version(with_evidence=False)
+        self.assertEqual(self.apply()[1], 0)
+        self.assertTrue(archive.verified_read_view(self.s, self.pub["generation"]))
+        self.assertEqual(archive.view.read(self.outcome_path)["speaker_resolution"]["state"], "unavailable")
+        decisions.unlink()
+        self.assertFalse(archive.verified_read_view(self.s, self.pub["generation"]))
+
+    def test_legacy_changed_manifest_or_queue_preserves_audio(self):
+        self.publish_old_version()
+        original = self.attribution.read_bytes()
+        self.attribution.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "read_view_speaker_unverified"):
+            self.compactor.verified_read_view(self.s)
+        self.attribution.write_bytes(original)
+        location = self.attribution.parent / "artifact_manifest.json"
+        original_manifest = location.read_bytes()
+        evidence = archive.view.read(location)
+        evidence["artifacts"]["utterance_attribution.jsonl"] = None
+        write_json(location, evidence)
+        with self.assertRaisesRegex(ValueError, "read_view_speaker_unverified"):
+            self.compactor.verified_read_view(self.s)
+        location.write_bytes(original_manifest)
+        (self.s / archive.view.PLAN / "review_decisions.jsonl").write_text("{}\n")
+        manifest, code = self.apply()
+        self.assertEqual(code, 2)
+        self.assertIn("cannot_preserve_read_view:read_view_inputs_changed", manifest["eligibility"]["blockers"])
+        self.assertTrue((self.s / "audio/remote/000001.caf").exists())
 
     def test_failed_live_verification_does_not_delete_audio(self):
         # The synthetic selection has no acoustic evidence for the live verifier.
@@ -223,8 +317,9 @@ class ArchivedReadViewTests(unittest.TestCase):
         self.assertTrue((self.s / "audio/remote/000001.caf").is_file())
 
     def check_cli_read(self):
-        with patch.object(self.compactor.subprocess, "run", return_value=SimpleNamespace(returncode=0)):
-            self.assertEqual(self.apply()[1], 0)
+        self.publish_old_version()
+        manifest, code = self.apply()
+        self.assertEqual(code, 0, manifest["eligibility"])
         cmd = [str(BIN), "transcript", str(self.s), "--sessions-root", str(self.s.parent)]
         env = {**os.environ, "MURMURMARK_HOME": str(ROOT), "MURMURMARK_PYTHON": sys.executable}
         path = subprocess.run([*cmd, "--path-only"], env=env, cwd=ROOT, capture_output=True)

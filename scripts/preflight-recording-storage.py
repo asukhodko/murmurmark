@@ -152,6 +152,10 @@ def retry_key(session: Path) -> list:
              "derived/pipeline-run/pipeline_run_state.json",
              "derived/readiness/session_readiness.json", "derived/outcome/outcome.json",
              "derived/readiness/review-plan/review_decisions.jsonl",
+             "derived/readiness/review-plan/review_decisions_progress.json",
+             "derived/readiness/review-plan/review_decisions.template.jsonl",
+             Path(__file__).resolve().with_name("verify-transcript-read-view.py"),
+             Path(__file__).resolve().with_name("transcript_read_view.py"),
              pointer,
              "derived/transcript-rich/speaker-resolved-default-v1/selection.json",
              "derived/transcript-rich/speaker-resolved-default-v1/provisional/selection.json"]

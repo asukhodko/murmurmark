@@ -60,6 +60,41 @@ def context(outcome: dict) -> dict:
                                          if g.get("id") == "deferred_enrichment"), "not_reported")}
 
 
+def reading_queue(session: Path) -> dict | None:
+    snapshot = review.read_queue_snapshot(session)
+    if snapshot is not None:
+        return snapshot
+    # Older queues contain absolute script paths. Only reading a publication may
+    # rebind that one directory; never use this to authorize a review decision.
+    try:
+        saved = read(session / PLAN / "review_decisions_progress.json")["queue_snapshot"]
+        if (saved["schema"] != "murmurmark.review_queue_snapshot/v1"
+                or saved["fingerprint"] != review.digest({"files": saved["files"], "items": saved["items"]})):
+            return None
+        scripts = {path.name: path for path in review.QUEUE_IMPLEMENTATIONS}
+        required = {session / PLAN / filename for filename in ("review_decisions.template.jsonl",
+                                                                "review_decisions.jsonl")}
+        roots = set()
+        for item in saved["files"]:
+            path = Path(item["path"])
+            if not path.is_absolute() or ".." in path.parts:
+                return None
+            if path.is_relative_to(session):
+                if path.resolve() != path or review.file_identity(path) != item:
+                    return None
+                required.discard(path)
+                continue
+            roots.add(path.parent)
+            script = scripts.pop(path.name, None)
+            if script is None or item != {"path": str(path), "sha256": sha(script)}:
+                return None
+        if not scripts and not required and len(roots) == 1:
+            return saved
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return None
+
+
 def basis(session: Path, outcome: dict) -> dict:
     session = session.expanduser().resolve()
     speaker = outcome.get("speaker_resolution") or {}
@@ -86,7 +121,7 @@ def basis(session: Path, outcome: dict) -> dict:
         inputs.append(path)
     implementations = [Path(__file__), Path(publication.__file__), Path(review.__file__),
                        Path(transcript_interval_evidence.__file__), Path(micro_asr_evidence.__file__)]
-    snapshot = review.read_queue_snapshot(session)
+    snapshot = reading_queue(session)
     return {"source_selection": str(selection_path.relative_to(session)),
             "speaker_resolution": speaker, "context": context(outcome),
             "inputs": [identity(p) for p in inputs],
@@ -97,7 +132,7 @@ def basis(session: Path, outcome: dict) -> dict:
 
 def questions(session: Path, profile: str) -> tuple[list[dict], str]:
     session = session.expanduser().resolve()
-    snapshot = review.read_queue_snapshot(session)
+    snapshot = reading_queue(session)
     if snapshot is None:
         return [], "unavailable_or_stale"
     pending = {item["id"] for item in snapshot["items"]}
@@ -230,16 +265,14 @@ def atomic_write(path: Path, data: bytes) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def materialize(session: Path, outcome: dict) -> dict:
-    session = session.expanduser().resolve()
-    source_basis = basis(session, outcome)
+def reading_payload(session: Path, source_basis: dict) -> dict:
     selection = read(session / source_basis["source_selection"])
     rich_identity = selection.get("rich_transcript") or selection["selected_dialogue"]
     source = read(local(session, rich_identity["path"]))
     utterances = source.get("utterances") or []
     if not isinstance(utterances, list) or len({u["id"] for u in utterances}) != len(utterances):
         raise ValueError("read-view utterance IDs invalid")
-    pending, queue_state = questions(session, outcome["selected_profile"])
+    pending, queue_state = questions(session, source_basis["context"]["selected_profile"])
     utterance_ids = {u["id"] for u in utterances}
     payload = {"schema": SCHEMA, "basis": source_basis, "queue_state": queue_state,
                "questions": pending, "utterances": utterances,
@@ -249,6 +282,13 @@ def materialize(session: Path, outcome: dict) -> dict:
                                         source.get("remote_utterance_attributions"))}
     if (source.get("evidence_reuse") or {}).get("projection"):
         payload["local_projection"] = True
+    return payload
+
+
+def materialize(session: Path, outcome: dict) -> dict:
+    session = session.expanduser().resolve()
+    source_basis = basis(session, outcome)
+    payload = reading_payload(session, source_basis)
     generation = hashlib.sha256(encoded(payload)).hexdigest()
     directory = session / DIRECTORY / "generations" / generation
     rich, markdown = directory / "transcript.read.json", directory / "transcript.read.md"
@@ -263,21 +303,73 @@ def materialize(session: Path, outcome: dict) -> dict:
     return {"status": "current", "path": pointer["markdown"]["path"], "generation": generation}
 
 
-def verified_path(session: Path, outcome: dict, *, expected_generation: str | None = None) -> Path | None:
+# Predecessors of the v1 renderer, first with absolute paths, then with basenames.
+# A known digest only permits replay; it never replaces checking the rendered bytes.
+V1_RENDERERS = {
+    "79abc33f47b46830fdb386f872aca5ec71d69336917152ba8f79505d968d3a95",
+    "f0eb75c3281a2ad03c261516037a5f554cad26532f1e3cd15e3eb45e30e8e2e8",
+}
+
+
+class ReadViewMismatch(ValueError):
+    pass
+
+
+def check_basis(saved: dict, current: dict) -> None:
+    implementations = saved["implementations"]
+    if saved != {**current, "implementations": implementations}:
+        raise ReadViewMismatch("read_view_inputs_changed")
+    expected = current["implementations"]
+    if not isinstance(implementations, list) or len(implementations) != len(expected):
+        raise ReadViewMismatch("read_view_implementation_unknown")
+    for index, (previous, actual) in enumerate(zip(implementations, expected)):
+        # Never load the recorded code or follow a path supplied by a publication.
+        path = Path(previous["path"])
+        if (set(previous) != {"path", "sha256"} or path.name != actual["path"]
+                or (not path.is_absolute() and previous["path"] != actual["path"])
+                or (previous["sha256"] != actual["sha256"]
+                    and not (index == 0 and previous["sha256"] in V1_RENDERERS))):
+            raise ReadViewMismatch("read_view_implementation_unknown")
+
+
+def checked_path(session: Path, outcome: dict, *, expected_generation: str | None,
+                 archive: bool = False) -> Path:
     session = session.expanduser().resolve()
+    location = session / DIRECTORY / "selection.json"
+    pointer = read(location)
+    generation = pointer["generation"]
+    if (location.resolve() != location or pointer["schema"] != SCHEMA
+            or (expected_generation is not None and generation != expected_generation)):
+        raise ReadViewMismatch("read_view_generation_changed")
+    current = basis(session, outcome)
+    saved = pointer["basis"]
+    check_basis(saved, current)
+    # Rebuild from the selected dialogue and current review decisions. The original
+    # implementation metadata remains part of the immutable generation digest.
+    payload = reading_payload(session, saved)
+    if archive and (not current["queue_fingerprint"] or payload["queue_state"] != "current"):
+        raise ReadViewMismatch("read_view_queue_unverified")
+    rich = encoded(payload)
+    if hashlib.sha256(rich).hexdigest() != generation:
+        raise ReadViewMismatch("read_view_projection_changed")
+    directory = session / DIRECTORY / "generations" / generation
+    for kind, filename, content in (("rich", "transcript.read.json", rich),
+                                    ("markdown", "transcript.read.md", render(payload).encode())):
+        path = directory / filename
+        if (path.resolve() != path or pointer[kind] != {
+                "path": str(path.relative_to(session)), "bytes": len(content),
+                "sha256": hashlib.sha256(content).hexdigest()} or path.read_bytes() != content):
+            raise ReadViewMismatch("read_view_output_changed")
+    if archive and outcome.get("transcript_read_view") != {
+            "status": "current", "path": pointer["markdown"]["path"], "generation": generation}:
+        raise ReadViewMismatch("read_view_outcome_changed")
+    if read(location) != pointer or basis(session, outcome) != current:
+        raise ReadViewMismatch("read_view_inputs_changed")
+    return directory / "transcript.read.md"
+
+
+def verified_path(session: Path, outcome: dict, *, expected_generation: str | None = None) -> Path | None:
     try:
-        pointer = read(session / DIRECTORY / "selection.json")
-        if expected_generation is not None and pointer.get("generation") != expected_generation:
-            return None
-        if pointer.get("schema") != SCHEMA or pointer.get("basis") != basis(session, outcome):
-            return None
-        for kind in ("rich", "markdown"):
-            path = local(session, pointer[kind]["path"])
-            if sha(path) != pointer[kind]["sha256"]:
-                return None
-        rich = read(local(session, pointer["rich"]["path"]))
-        if rich.get("basis") != pointer["basis"] or hashlib.sha256(encoded(rich)).hexdigest() != pointer["generation"]:
-            return None
-        return local(session, pointer["markdown"]["path"])
-    except (OSError, ValueError, KeyError, TypeError):
+        return checked_path(session, outcome, expected_generation=expected_generation)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
