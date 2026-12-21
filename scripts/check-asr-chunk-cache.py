@@ -183,6 +183,7 @@ def rebuild_rows_from_chunks(
     errors: list[str] = []
     template: dict[str, Any] | None = None
     chunks = report.get("chunks") if isinstance(report.get("chunks"), list) else []
+    checked_sources: dict = {}
     for chunk in sorted(chunks, key=lambda item: int(item.get("index") or 0) if isinstance(item, dict) else 0):
         if not isinstance(chunk, dict):
             continue
@@ -214,6 +215,10 @@ def rebuild_rows_from_chunks(
                     )
                 )
                 valid, reason, _ = authoritative_cache.validate_chunk_cache(chunk_base, identity)
+                if not valid and reason == "canonical_pcm_missing":
+                    from meeting_working_set import validate_compacted_chunk
+
+                    valid, reason = validate_compacted_chunk(session, chunk_base, identity, checked_sources)
                 if not valid:
                     errors.append(f"chunk_integrity_failed:{chunk.get('index')}:{reason}")
         hard_start = int(chunk.get("hard_start_ms") or 0)
