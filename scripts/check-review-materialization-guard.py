@@ -27,6 +27,7 @@ def load_module(filename: str, name: str):
 def main() -> int:
     lane = load_module("build-review-lane-pack.py", "murmurmark_review_lane_materialization")
     apply = load_module("apply-review-decisions.py", "murmurmark_apply_review_materialization")
+    workspace = load_module("apply-review-workspace-decisions.py", "murmurmark_workspace_word_ownership")
     outcome = load_module("evaluate-outcome.py", "murmurmark_evaluate_outcome_materialization")
     readiness = load_module(
         "report-operational-readiness.py",
@@ -49,7 +50,40 @@ def main() -> int:
         assert "drop_me" not in question["allowed_decisions"]
         assert lane.suggested_decision_for_group([question], {}, {})[0] == "needs_review"
         assert lane.row_feature_snapshot(question)["interval_ownership_review"]
+        point = {**refined, "start": 12.5, "end": 12.5}
+        assert readiness.has_text_review(point)
+        question = readiness.compact_transcript_text_utterance(
+            {"session_id": "fixture", "session": "/tmp/fixture"}, point)
+        assert question["review_features"]["interval_ownership_review"]["reasons"] == ["zero_duration_text_interval"]
+        assert lane.suggested_decision_for_group([question], {}, {})[0] == "needs_review"
 
+    mixed = {"id": "mixed", "role": "me", "start": 10.0, "end": 20.0,
+             "text": "My question. The files are stored in the object storage. My continuation.",
+             "quality": {"needs_review": False}}
+    remote = {"id": "remote", "role": "remote", "start": 12.0, "end": 18.0,
+              "text": "The files are stored in the object storage."}
+    context = readiness.remote_context_reviews([mixed, remote])["mixed"]
+    assert context["has_unmatched_local_words"] and not context["automatic_edit_allowed"]
+    question = readiness.compact_transcript_text_utterance(
+        {"session_id": "fixture", "session": "/tmp/fixture"}, mixed, remote_context_review=context)
+    assert "drop_me" not in question["allowed_decisions"]
+    assert lane.suggested_decision_for_group([question], {}, {})[0] == "needs_review"
+    # An unanswered text question must veto a drop suggested by another lane.
+    unanswered = {**question, "decision": "todo"}
+    other_lane = {**question, "source_audit_id": "audio-duplicate", "source": "audio_review",
+                  "review_features": {}, "allowed_decisions": ["drop_me", "needs_review"],
+                  "decision": "drop_me"}
+    rows = [dict(unanswered), dict(other_lane)]
+    assert workspace.resolve_suggested_drop_conflicts(rows, "fixture-time")
+    assert rows[0]["decision"] == "todo" and rows[1]["decision"] == "needs_review"
+    for field in ("session_id", "input_profile"):
+        rows = [dict(unanswered), {**other_lane, field: "different"}]
+        assert not workspace.resolve_suggested_drop_conflicts(rows, "fixture-time")
+        assert rows[1]["decision"] == "drop_me"
+    rows = [{**unanswered, "review_features": {}}, dict(other_lane)]
+    assert not workspace.resolve_suggested_drop_conflicts(rows, "fixture-time")
+    assert not readiness.remote_context_reviews([mixed, {**remote, "start": 21, "end": 30}])
+    assert not readiness.remote_context_reviews([{**mixed, "text": "Yes, correct"}, remote])
     swift_source = (
         Path(__file__).parents[1] / "Sources/MurmurMarkCLI/MurmurMarkCLI.swift"
     ).read_text(encoding="utf-8")
@@ -215,6 +249,25 @@ def main() -> int:
         for source in ("clean_local_fir", "raw_for_asr", "role_masked_for_asr")
     ]
     assert readiness.unstable_successful_micro_asr(stable_micro) is None
+
+    # Source labels cannot turn one identical PCM decode into two independent votes.
+    shared_micro = json.loads(json.dumps(stable_micro))
+    shared_meta = shared_micro["quality"]["repair"]["micro_reasr"]
+    shared_meta["raw_text"] = shared_micro["text"] = "Several words that cannot fit here."
+    for attempt in shared_meta["attempts"]:
+        attempt.update(raw_text=shared_meta["raw_text"], execution={"pcm_sha256": "same"})
+    shared_review = readiness.unstable_successful_micro_asr(shared_micro)
+    assert shared_review["shared_audio_input_only"] and not shared_review["independent_support"]
+    assert "implausible_short_island_speech_rate" in shared_review["reasons"]
+    more_attempts = json.loads(json.dumps(shared_meta["attempts"]))
+    for attempt in more_attempts:
+        attempt["execution"]["pcm_sha256"] = "second-identical-input"
+    shared_meta["attempts"].extend(more_attempts)
+    assert readiness.unstable_successful_micro_asr(shared_micro)["shared_audio_input_only"]
+    shared_meta["raw_text"] = shared_micro["text"] = "Да."
+    for attempt in shared_meta["attempts"]:
+        attempt["raw_text"] = "Да."
+    assert readiness.unstable_successful_micro_asr(shared_micro) is None
 
     # Agreement on a phrase in a wide context is not word ownership by a short island.
     wide_micro = json.loads(json.dumps(stable_micro))

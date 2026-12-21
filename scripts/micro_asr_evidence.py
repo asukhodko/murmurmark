@@ -10,7 +10,7 @@ from typing import Any
 
 
 SCHEMA = "murmurmark.micro_reasr_selection_stability/v1"
-REVISION = "target_ownership_v2"
+REVISION = "target_ownership_v3"
 SHORT_SELECTION_MAX_MS = 1_250
 MAX_UNSUPPORTED_CHARS_PER_SEC = 24.0
 SUPPORT_SIMILARITY = 0.72
@@ -73,6 +73,53 @@ def text_similarity(left: Any, right: Any) -> float:
     return max(sequence, token_jaccard)
 
 
+def remote_context_reviews(utterances: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Locate shared words, not infer an echo or delete a mixed Me utterance."""
+    remote = [r for r in utterances if isinstance(r, dict) and r.get("role") == "remote"]
+    result = {}
+    for row in utterances:
+        if not isinstance(row, dict) or row.get("role") != "me" or not row.get("id"):
+            continue
+        start, end = row.get("start"), row.get("end")
+        if not finite_number(start) or not finite_number(end) or not 0 <= start < end:
+            continue
+        local_tokens = normalize_text(row.get("text")).split()
+        short_unowned = end - start <= 1.25 and assess_utterance(row) is not None
+        minimum = 2 if short_unowned else 5
+        if len(local_tokens) < minimum:
+            continue
+        quality = row.get("quality") if isinstance(row.get("quality"), dict) else {}
+        repair = quality.get("repair") if isinstance(quality.get("repair"), dict) else {}
+        micro = repair.get("micro_reasr") if isinstance(repair.get("micro_reasr"), dict) else {}
+        if (short_unowned and finite_number(micro.get("slice_start_ms"))
+                and finite_number(micro.get("slice_end_ms"))
+                and 0 <= micro["slice_start_ms"] < micro["slice_end_ms"]):
+            start, end = micro["slice_start_ms"] / 1000, micro["slice_end_ms"] / 1000
+        spans = []
+        for other in remote:
+            left, right = other.get("start"), other.get("end")
+            if (not finite_number(left) or not finite_number(right) or not 0 <= left < right
+                    or min(end, right) <= max(start, left)):
+                continue
+            remote_tokens = normalize_text(other.get("text")).split()
+            for block in difflib.SequenceMatcher(None, local_tokens, remote_tokens, autojunk=False).get_matching_blocks():
+                words = local_tokens[block.a:block.a + block.size]
+                if block.size >= minimum and sum(map(len, words)) >= (10 if short_unowned else 18):
+                    spans.append({"local_token_start": block.a, "local_token_end": block.a + block.size,
+                                  "remote_token_start": block.b, "remote_token_end": block.b + block.size,
+                                  "remote_utterance_id": other.get("id"), "text": " ".join(words)})
+        if spans:
+            covered = {i for span in spans for i in range(span["local_token_start"], span["local_token_end"])}
+            result[row["id"]] = {
+                "schema": "murmurmark.remote_context_word_overlap/v1", "status": "needs_review",
+                "reasons": ["me_text_matches_remote_in_overlapping_window"], "spans": spans,
+                "has_unmatched_local_words": len(covered) < len(local_tokens),
+                "evidence_level": "lexical_and_interval_coincidence_not_acoustic_proof",
+                "scope": "text_role", "automatic_edit_allowed": False,
+                "required_evidence": ["mic_raw", "mic_clean", "remote", "word_bounded_local_ownership"]}
+    return result
+
+
 def attempt_text(attempt: dict[str, Any]) -> str:
     for key in ("selected_text", "raw_text"):
         text = str(attempt.get(key) or "").strip()
@@ -94,6 +141,18 @@ def source_family(source_label: Any) -> str | None:
         return "raw"
     if label in {"clean_local_fir", "role_masked_for_asr"}:
         return "filtered"
+    return None
+
+
+def audio_identity(attempt: dict[str, Any]) -> str | None:
+    execution = attempt.get("execution") if isinstance(attempt.get("execution"), dict) else {}
+    for key in ("pcm_sha256", "slice_sha256", "decode_key"):
+        if isinstance(execution.get(key), str) and execution[key]:
+            return key + ":" + execution[key]
+    source = attempt.get("source_fingerprint") if isinstance(attempt.get("source_fingerprint"), dict) else {}
+    bounds = [attempt.get(key) for key in ("slice_start_ms", "slice_end_ms", "leading_silence_ms")]
+    if source.get("sha256") and all(finite_number(value) for value in bounds):
+        return str(source["sha256"]) + ":" + ":".join(str(value) for value in bounds)
     return None
 
 
@@ -119,6 +178,7 @@ def assess_micro_reasr_selection(
     canonical_rows: list[dict[str, Any]] = []
     support_sources: set[str] = set()
     support_families: set[str] = set()
+    support_inputs: dict[str, set[str | None]] = {"raw": set(), "filtered": set()}
     texts_by_family: dict[str, list[str]] = {"raw": [], "filtered": []}
     for attempt in attempts:
         if not isinstance(attempt, dict) or str(attempt.get("status") or "") != "ok":
@@ -143,8 +203,14 @@ def assess_micro_reasr_selection(
         if similarity >= SUPPORT_SIMILARITY:
             support_sources.add(source_label)
             support_families.add(family)
+            support_inputs[family].add(audio_identity(attempt))
 
     independent_support = {"raw", "filtered"} <= support_families
+    known_inputs = None not in (support_inputs["raw"] | support_inputs["filtered"])
+    shared_input_only = bool(independent_support and known_inputs
+                             and support_inputs["raw"] == support_inputs["filtered"])
+    if shared_input_only:
+        independent_support = False
     short_selection = duration_ms <= SHORT_SELECTION_MAX_MS
     reasons: list[str] = []
     ownership = target_ownership(selected_text, micro_meta, start_ms, end_ms)
@@ -184,6 +250,7 @@ def assess_micro_reasr_selection(
         "support_sources": sorted(support_sources),
         "support_families": sorted(support_families),
         "independent_support": independent_support,
+        "shared_audio_input_only": shared_input_only,
         "cross_family_similarity": (
             round(cross_family_similarity, 6) if cross_family_similarity is not None else None
         ),

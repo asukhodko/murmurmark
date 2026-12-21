@@ -17,6 +17,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 from micro_asr_evidence import assess_utterance
 import transcript_interval_evidence as interval_evidence
+from micro_asr_evidence import remote_context_reviews
 from transcript_publication import review_reasons
 from review_audio_evidence import effective_decision
 
@@ -2030,6 +2031,7 @@ def compact_transcript_text_utterance(
     input_profile: str = "local_speech_completion_v2",
     allow_drop: bool = False,
     micro_selection_review: dict[str, Any] | None = None,
+    remote_context_review: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     start = safe_float(row.get("start"))
     end_value = safe_float(row.get("end"))
@@ -2042,6 +2044,10 @@ def compact_transcript_text_utterance(
     utterance_id = str(row.get("id") or "")
     selection_review = micro_selection_review or unstable_successful_micro_asr(row)
     interval_review = interval_evidence.assess_utterance(row)
+    if remote_context_review:
+        interval_review = {**(interval_review or remote_context_review), "remote_context": remote_context_review,
+                           "reasons": sorted(set((interval_review or {}).get("reasons", [])
+                                                 + remote_context_review["reasons"]))}
     interval_origin = interval_evidence.provenance(row)
     local = str(row.get("role") or row.get("speaker_label") or "").lower() in {"me", "mic"}
     listen_start = max(0.0, start - 1.0)
@@ -2061,6 +2067,7 @@ def compact_transcript_text_utterance(
         "suggested_decision": "needs_review",
         "allowed_decisions": (
             ["needs_review", "skip"] if not local else
+            ["keep_me", "needs_review", "skip"] if remote_context_review else
             ["drop_me", "keep_me", "needs_review", "skip"]
             if allow_drop or selection_review
             else ["keep_me", "needs_review", "skip"]
@@ -2327,11 +2334,12 @@ def build_review_queue_details(sessions: list[dict[str, Any]], max_items: int) -
             session_path / "derived/transcript-simple/whisper-cpp/resolved"
             / f"clean_dialogue{suffix(profile)}.json"
         ) or {}
+        context_reviews = remote_context_reviews(selected_dialogue.get("utterances") or [])
         text_risk = any(
             has_text_review(row) or unstable_successful_micro_asr(row) is not None
             for row in selected_dialogue.get("utterances") or [] if isinstance(row, dict)
         )
-        if use_gate == "ready_for_notes" and not export_blockers and transcript_review_burden <= 0.0 and not text_risk:
+        if use_gate == "ready_for_notes" and not export_blockers and transcript_review_burden <= 0.0 and not text_risk and not context_reviews:
             continue
         cache_key = (str(session_path), profile)
         if cache_key not in me_ids_cache:
@@ -2360,7 +2368,8 @@ def build_review_queue_details(sessions: list[dict[str, Any]], max_items: int) -
                 continue
             unsupported_fallback = unsupported_micro_asr_fallback(utterance)
             selection_review = unstable_successful_micro_asr(utterance)
-            if not unsupported_fallback and selection_review is None and interval_evidence.assess_utterance(utterance) is None:
+            context_review = context_reviews.get(str(utterance.get("id") or ""))
+            if not unsupported_fallback and selection_review is None and interval_evidence.assess_utterance(utterance) is None and context_review is None:
                 continue
             utterance_id = str(utterance.get("id") or "")
             if not utterance_id:
@@ -2372,6 +2381,7 @@ def build_review_queue_details(sessions: list[dict[str, Any]], max_items: int) -
                     input_profile=profile,
                     allow_drop=unsupported_fallback,
                     micro_selection_review=selection_review,
+                    remote_context_review=context_review,
                 )
             )
         if profile == "local_speech_completion_v2":

@@ -734,15 +734,17 @@ def me_utterance_ids(row: dict[str, Any]) -> list[str]:
 
 def resolve_suggested_drop_conflicts(rows: list[dict[str, Any]], now: str) -> list[dict[str, Any]]:
     """Generated suggestions must not force-drop an utterance that another row asks to review."""
-    by_utterance: dict[str, list[int]] = {}
+    by_utterance: dict[tuple[str, str, str], list[int]] = {}
     for index, row in enumerate(rows):
-        if not is_reviewed(row):
+        ownership_pending = (row.get("review_features") or {}).get("interval_ownership_review")
+        if not is_reviewed(row) and not ownership_pending:
             continue
         for utterance_id in me_utterance_ids(row):
-            by_utterance.setdefault(utterance_id, []).append(index)
+            key = (str(row.get("session_id") or ""), str(row.get("input_profile") or ""), utterance_id)
+            by_utterance.setdefault(key, []).append(index)
 
     downgraded: list[dict[str, Any]] = []
-    for utterance_id, indexes in by_utterance.items():
+    for (_, _, utterance_id), indexes in by_utterance.items():
         decisions = {str(rows[index].get("decision") or "") for index in indexes}
         if "drop_me" not in decisions or not (decisions - {"drop_me"}):
             continue
@@ -765,7 +767,7 @@ def resolve_suggested_drop_conflicts(rows: list[dict[str, Any]], now: str) -> li
                     "utterance_id": utterance_id,
                     "from": "drop_me",
                     "to": "needs_review",
-                    "reason": "suggested decisions conflicted for the same Me utterance",
+                    "reason": "suggested drop conflicts with another decision or pending word ownership review",
                 }
             )
     return downgraded
