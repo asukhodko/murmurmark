@@ -11483,8 +11483,11 @@ final class SessionRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             maintenance.arguments = storageArgs + ["--maintenance"]
             maintenance.standardInput = FileHandle.nullDevice
             maintenance.qualityOfService = .background
-            do { try maintenance.run() }
-            catch { fputs("warning: storage maintenance deferred: \(error)\n", stderr) }
+            do {
+                try maintenance.run()
+            } catch {
+                fputs("warning: storage maintenance deferred: \(error)\n", stderr)
+            }
             defer {
                 if maintenance.isRunning {
                     maintenance.terminate()

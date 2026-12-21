@@ -10,7 +10,8 @@ fi
 
 swift build
 swift test
-swiftlint lint --quiet
+# SwiftPM generates Swift test runners under .build; lint all project sources, not build products.
+git ls-files -co --exclude-standard -z -- '*.swift' | xargs -0 swiftlint lint --quiet
 "$python_bin" -m py_compile scripts/*.py
 "$python_bin" scripts/check-transcript-dedupe.py
 "$python_bin" scripts/check-transcript-integrity-v1.py
