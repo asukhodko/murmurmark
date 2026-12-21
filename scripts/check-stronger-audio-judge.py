@@ -4,9 +4,11 @@ from __future__ import annotations
 import importlib.util
 import json
 import tempfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -459,6 +461,83 @@ def main() -> int:
         )
         assert set(preserved) == {"arp_cached"}, preserved
         assert preserved["arp_cached"]["classification_policy_version"] == module.SCRIPT_VERSION
+
+        measured_args = SimpleNamespace(**{**vars(cache_args), "cached_only": False, "quick": True,
+                                           "source": None, "profile": "current"})
+        measured_out = out_dir / "measured"
+        measured_cache = module.DecodeCache(measured_out, model_dir, measured_args)
+        legacy_summary = {"status": "completed", "computed_items": 5, "timing": {"decode_sec": 42}}
+        module.write_json(measured_out / "faster_whisper_judge_summary.json", legacy_summary)
+        measured = module.JudgeComputeRun(measured_out, measured_args, time.monotonic())
+        measured_cache.compute_run = measured
+        item = {"id": "measured_item", "interval": {"start": 0, "end": 1}, "clip_interval": {"start": 0},
+                "clips": {"mic_clean": str(clip_a), "remote": str(clip_b)}, "utterances": []}
+        def lazy_segments():
+            time.sleep(0.01)
+            yield SimpleNamespace(start=0, end=1, text="local", avg_logprob=-0.1, no_speech_prob=0.01)
+
+        fake_model = SimpleNamespace(transcribe=lambda *_args, **_kwargs: (
+            lazy_segments(),
+            SimpleNamespace(language="en", language_probability=1.0)))
+        module.audit_item(fake_model, item, None, measured_args, [], measured_cache)
+        summary = {"status": "completed", "items": 1, "computed_items": 1}
+        measured.publish(summary, measured_cache)
+        module.write_json(measured_out / "faster_whisper_judge_summary.json", summary)
+        assert summary["compute_run"]["model_invocations"] == 1
+        assert summary["compute_run"]["completed_decodes"] == 1
+        assert summary["compute_run"]["cache_hits"] == 1
+        assert summary["timing"]["decode_process_cpu_sec"] >= 0
+        assert summary["timing"]["decode_sec"] >= 0.01, "measure lazy iteration, not just model.transcribe()"
+        previous = measured.path.read_bytes()
+        legacy = list(measured.path.parent.glob("legacy-*.json"))
+        assert len(legacy) == 1 and json.loads(legacy[0].read_text())["summary"] == legacy_summary
+
+        warm_args = SimpleNamespace(**{**vars(measured_args), "cached_only": True})
+        warm_cache = module.DecodeCache(measured_out, model_dir, warm_args)
+        warm = module.JudgeComputeRun(measured_out, warm_args, time.monotonic())
+        warm_cache.compute_run = warm
+        with patch.object(module, "transcribe_clip", side_effect=AssertionError("cache hit must not decode")):
+            module.audit_item(None, item, None, warm_args, [], warm_cache)
+        warm_summary = {"status": "completed", "items": 1, "computed_items": 1}
+        warm.publish(warm_summary, warm_cache)
+        assert warm_summary["compute_run"]["model_invocations"] == 0
+        assert warm_summary["compute_run"]["cache_hits"] == 2
+        assert warm_summary["timing"]["decode_sec"] == 0
+        assert measured.path.read_bytes() == previous
+
+        no_cache_args = SimpleNamespace(**{**vars(measured_args), "no_cache": True})
+        no_cache = module.DecodeCache(measured_out, model_dir, no_cache_args)
+        failed = module.JudgeComputeRun(measured_out, no_cache_args, time.monotonic())
+        with patch.object(module, "transcribe_clip", return_value={"error": "synthetic_decode_failure"}):
+            failed.decode(fake_model, clip_a, no_cache_args, "failed_item", "remote")
+        failed_summary = {"status": "partial"}
+        failed.publish(failed_summary, no_cache)
+        assert failed_summary["compute_run"]["model_invocations"] == 1
+        assert failed_summary["compute_run"]["failed_decodes"] == 1
+        assert failed_summary["compute_run"]["completed_decodes"] == 0
+
+        interrupted = module.JudgeComputeRun(measured_out, no_cache_args, time.monotonic())
+        no_cache.compute_run = interrupted
+
+        def interrupt_segments(*_args, **_kwargs):
+            def segments():
+                raise KeyboardInterrupt
+                yield  # Exercise interruption in faster-whisper's lazy iterator.
+            return segments(), SimpleNamespace()
+
+        module.audit_item(fake_model, item, None, no_cache_args, [], no_cache)
+        try:
+            module.audit_item(SimpleNamespace(transcribe=interrupt_segments), item, None, no_cache_args, [], no_cache)
+            raise AssertionError("expected interruption")
+        except KeyboardInterrupt:
+            pass
+        interrupted_summary = {"status": "interrupted_checkpointed", "items": 1, "computed_items": 1}
+        interrupted.publish(interrupted_summary, no_cache)
+        counts = interrupted_summary["compute_run"]
+        assert counts["model_invocations"] == 3 and counts["completed_decodes"] == 2
+        assert counts["interrupted_decodes"] == 1 and counts["cache_writes"] == 0
+        assert len(json.loads(interrupted.path.read_text())["calls"]) == 3
+        assert measured.path.read_bytes() == previous
 
     remote_contained_me = classify(
         module,

@@ -13,8 +13,10 @@ import shlex
 import subprocess
 import sys
 import time
+import uuid
 import wave
 from collections import Counter
+from datetime import datetime, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
@@ -674,6 +676,83 @@ def write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     write_text_atomic(path, text)
 
 
+class JudgeComputeRun:
+    """Per-call measurements survive cached-only refreshes and interrupted items."""
+
+    def __init__(self, out_dir: Path, args: argparse.Namespace, started: float) -> None:
+        self.started = started
+        self.path = out_dir / "faster_whisper_judge_runs" / f"{uuid.uuid4().hex}.json"
+        previous = read_json(out_dir / "faster_whisper_judge_summary.json")
+        if previous and not previous.get("compute_run"):
+            identity = digest(previous)
+            legacy = self.path.parent / f"legacy-{identity}.json"
+            if not legacy.exists():
+                write_json(legacy, {"schema": "murmurmark.judge_legacy_summary/v1", "summary": previous,
+                                    "scope": "unmeasured_previous_run_not_cumulative"})
+        self.payload = {
+            "schema": "murmurmark.judge_compute_run/v1", "run_id": self.path.stem,
+            "scope": "stronger_audio_judge_only", "started_at": datetime.now(timezone.utc).isoformat(),
+            "implementation": file_identity(Path(__file__)), "status": "running",
+            "cached_only": bool(args.cached_only), "calls": [], "model_load_sec": 0.0,
+            "timing_scope": "wall_and_process_cpu_around_decode_including_lazy_segment_iteration",
+            "incomplete_calls": "running entries may have been interrupted without a final measurement",
+        }
+        self.save()
+
+    def save(self) -> None:
+        self.payload["elapsed_sec"] = round(time.monotonic() - self.started, 6)
+        write_json(self.path, self.payload)
+
+    def decode(self, model: Any, path: Path, args: argparse.Namespace,
+               item_id: str, source: str) -> dict[str, Any]:
+        if not path.is_file() or path.stat().st_size <= 0:
+            return transcribe_clip(model, path, args)
+        call = {"item_id": item_id, "source": source, "clip": file_identity(path), "status": "running",
+                "elapsed_sec": None, "process_cpu_sec": None}
+        self.payload["calls"].append(call)
+        self.save()
+        started, cpu_started = time.monotonic(), time.process_time()
+        try:
+            result = transcribe_clip(model, path, args)
+            call["status"] = "failed" if result.get("error") or result.get("exists") is False else "completed"
+            return result
+        except Exception:
+            call["status"] = "failed"
+            raise
+        except BaseException:
+            call["status"] = "interrupted"
+            raise
+        finally:
+            call["elapsed_sec"] = round(time.monotonic() - started, 6)
+            call["process_cpu_sec"] = round(time.process_time() - cpu_started, 6)
+            self.save()
+
+    def publish(self, summary: dict[str, Any], cache: Any = None) -> None:
+        calls = self.payload["calls"]
+        self.payload.update({
+            "status": summary["status"], "computed_items": summary.get("computed_items", 0),
+            "cached_items": summary.get("cached_items", 0), "available_evidence_items": summary.get("items", 0),
+            "model_invocations": len(calls),
+            "completed_decodes": sum(call["status"] == "completed" for call in calls),
+            "failed_decodes": sum(call["status"] == "failed" for call in calls),
+            "interrupted_decodes": sum(call["status"] == "interrupted" for call in calls),
+            "decode_elapsed_sec": round(sum(call["elapsed_sec"] or 0 for call in calls), 6),
+            "decode_process_cpu_sec": round(sum(call["process_cpu_sec"] or 0 for call in calls), 6),
+            "cache_hits": cache.hits if cache else 0, "cache_writes": cache.writes if cache else 0,
+            "model_sha256": cache.model_sha256 if cache else None,
+            "decode_config": cache.config if cache else None,
+        })
+        self.save()
+        summary["compute_run"] = {key: value for key, value in self.payload.items() if key != "calls"}
+        summary["compute_run"]["path"] = str(self.path)
+        summary["compute_history"] = {"directory": str(self.path.parent), "scope": "one_file_per_invocation",
+                                      "legacy_totals_available": False}
+        summary["timing"] = {"elapsed_sec": self.payload["elapsed_sec"],
+                             "model_load_sec": self.payload["model_load_sec"],
+                             "decode_sec": self.payload["decode_elapsed_sec"],
+                             "decode_process_cpu_sec": self.payload["decode_process_cpu_sec"]}
+
+
 def normalize_text(value: Any) -> str:
     text = str(value or "").lower().replace("ё", "е")
     text = re.sub(r"[^0-9a-zа-я_./+-]+", " ", text)
@@ -1146,6 +1225,7 @@ class DecodeCache:
         self.hits = 0
         self.misses = 0
         self.writes = 0
+        self.compute_run: JudgeComputeRun | None = None
 
     def clip_sha256(self, path: Path) -> str:
         stat = path.stat()
@@ -1902,7 +1982,8 @@ def audit_item(
             continue
         if model is None:
             raise RuntimeError(f"decode cache miss without a loaded model: {clip_path}")
-        result = transcribe_clip(model, clip_path, args)
+        result = (decode_cache.compute_run.decode(model, clip_path, args, str(item.get("id") or ""), source)
+                  if decode_cache.compute_run else transcribe_clip(model, clip_path, args))
         decode_cache.put(clip_path, result)
         transcripts[source] = result
     me_text, remote_text = utterance_texts(item)
@@ -2250,6 +2331,7 @@ def main() -> int:
     model_path = resolve_model(args)
     ready, ready_reason = model_ready(model_path)
     out_dir.mkdir(parents=True, exist_ok=True)
+    compute_run = JudgeComputeRun(out_dir, args, run_started)
 
     if not ready:
         sources = selected_sources(args)
@@ -2259,6 +2341,7 @@ def main() -> int:
         summary["status"] = "skipped"
         summary["historical_items"] = len(historical)
         summary["sources"] = list(sources)
+        compute_run.publish(summary)
         write_jsonl(out_dir / "faster_whisper_judge.jsonl", rows)
         write_json(out_dir / "faster_whisper_judge_summary.json", summary)
         write_report(out_dir / "faster_whisper_judge_report.md", summary, rows)
@@ -2272,6 +2355,7 @@ def main() -> int:
         summary["status"] = "completed"
         summary["historical_items"] = len(historical)
         write_jsonl(out_dir / "faster_whisper_judge.jsonl", [])
+        compute_run.publish(summary)
         write_json(out_dir / "faster_whisper_judge_summary.json", summary)
         write_report(out_dir / "faster_whisper_judge_report.md", summary, [])
         print("stronger_audio_judge: no review pack items")
@@ -2288,6 +2372,7 @@ def main() -> int:
     missing_target_ids = [item_id for item_id in requested_target_ids if item_id not in {str(item.get("id") or "") for item in items}]
     sources = selected_sources(args)
     decode_cache = DecodeCache(out_dir, model_path, args)
+    decode_cache.compute_run = compute_run
     valid_rows = refreshed_valid_existing_rows_by_pack_id(
         out_dir, items, (), audio_review_rows, speaker_state_rows, decode_cache,
     )
@@ -2350,6 +2435,7 @@ def main() -> int:
                 model_started = time.monotonic()
                 model = load_model(model_path, args)
                 model_load_sec = time.monotonic() - model_started
+                compute_run.payload["model_load_sec"] = round(model_load_sec, 6)
                 progress(args, "model loaded")
             else:
                 progress(args, "all required clip decodes are content-cache hits")
@@ -2408,6 +2494,8 @@ def main() -> int:
                 status="interrupted_checkpointed",
                 resume_command=resume_command,
             )
+            compute_run.publish(summary, decode_cache)
+            write_json(out_dir / "faster_whisper_judge_summary.json", summary)
             write_report(out_dir / "faster_whisper_judge_report.md", summary, rows)
             progress(
                 args,
@@ -2456,11 +2544,6 @@ def main() -> int:
     summary["cached_only"] = bool(args.cached_only)
     summary["adaptive_sources"] = bool(args.adaptive_sources)
     summary["historical_items"] = len(historical)
-    summary["timing"] = {"elapsed_sec": round(time.monotonic() - run_started, 6),
-                         "model_load_sec": round(model_load_sec, 6),
-                         "decode_sec": round(sum(safe_float(value.get("decode_duration_sec"))
-                             for row in new_by_pack_id.values() for value in (row.get("transcripts") or {}).values()
-                             if not (value.get("decode_cache") or {}).get("hit")), 6)}
     summary["selected_coverage"] = [
         {"source_pack_item_id": item.get("id"), "required_sources": list(item_sources(args, item)),
          "available_sources": list((merged_by_pack_id.get(str(item.get("id"))) or {}).get("sources") or []),
@@ -2475,7 +2558,7 @@ def main() -> int:
         "hits": decode_cache.hits,
         "misses": decode_cache.misses,
         "writes": decode_cache.writes,
-        "decoded_clips": decode_cache.writes,
+        "decoded_clips": sum(call["status"] == "completed" for call in compute_run.payload["calls"]),
         "decode_config": decode_cache.config,
     }
     summary["max_computed_items"] = args.max_computed_items
@@ -2488,6 +2571,7 @@ def main() -> int:
         missing_target_ids,
         missing_lane_pack_files,
     )
+    compute_run.publish(summary, decode_cache)
     write_jsonl(out_dir / "faster_whisper_judge.jsonl", rows)
     write_json(out_dir / "faster_whisper_judge_summary.json", summary)
     write_report(out_dir / "faster_whisper_judge_report.md", summary, rows)
