@@ -781,7 +781,7 @@ enum Commands {
 
         The record command keeps macOS display/system idle sleep disabled while capture is active,
         because ScreenCaptureKit needs an awake desktop capture source.
-        Before capture, low disk space triggers guarded compaction of old unpinned sessions.
+        Archiving runs after capture starts, or before it when disk space is low.
         If the minimum reserve cannot be recovered, recording does not start.
 
         --live-pipeline is disabled by default. Use it only in lab diagnostics with
@@ -970,10 +970,10 @@ enum MeetingCommands {
           murmurmark meeting --resume sessions/<id>
 
         The high-level command never adds --full, --force-asr or --allow-partial. Use record and
-        process directly for low-level diagnostics. After a successful guarded export it compacts
-        rebuildable media and raw CAF unless --keep-debug-artifacts is set. Before capture, low
-        disk space triggers guarded compaction of older unpinned sessions; if the minimum reserve
-        cannot be recovered, recording does not start.
+        process directly for low-level diagnostics. A successful guarded export does not shorten
+        the 48-hour raw-audio retention window. During capture (before it only at low reserve),
+        old unpinned, non-debug sessions with transcripts are archived after 48 hours, including
+        raw audio, even with pending review. Low disk space can still prevent recording.
         """)
     }
 }
@@ -1392,6 +1392,7 @@ enum DoctorChecks {
             "scripts/build-provider-payload-manifest.py",
             "scripts/compact-derived-artifacts.py",
             "scripts/preflight-recording-storage.py",
+            "scripts/retention_storage.py",
             "scripts/release-bundle.py",
             "scripts/install-release.sh",
             "scripts/acceptance-release-quality.sh",
@@ -6048,6 +6049,22 @@ enum SpeakerResolvedTranscriptState {
         if strict?.state == "selected" {
             return strict.map { readingProjection(session, source: $0, python: python) }
         }
+        let archiveScript = PathURLs.fileURL("scripts/verify-archived-speaker-selection.py")
+        if strict == nil,
+           FileManager.default.fileExists(atPath: archiveScript.path),
+           FileManager.default.fileExists(atPath: session.appendingPathComponent(
+               "derived/retention/derived_compaction.json"
+           ).path),
+           let archived = selection(session), archived.state == "selected",
+           (try? Tooling.runPathQuietAllowingExitCodes(
+               python, [archiveScript.path, session.path, "--verify-only"],
+               allowedExitCodes: [0, 2]
+           )) == 0 {
+            var result = readingProjection(session, source: archived, python: python)
+            let warning = "derived audio was archived; showing the preserved speaker transcript, without a new audio audit"
+            result.readViewWarning = [result.readViewWarning, warning].compactMap { $0 }.joined(separator: "; ")
+            return result
+        }
         let provisionalScript = PathURLs.fileURL("scripts/materialize-provisional-speaker-transcript.py")
         if FileManager.default.fileExists(atPath: provisionalScript.path),
            (try? Tooling.runPathQuietAllowingExitCodes(
@@ -6059,6 +6076,35 @@ enum SpeakerResolvedTranscriptState {
             return readingProjection(session, source: provisional, python: python)
         }
         return strict.map { readingProjection(session, source: $0, python: python) }
+    }
+
+    // Read-only publication: do not use this receipt as speaker evidence for processing or export.
+    static func archivedReadView(_ session: URL) -> Selection? {
+        let receipt = session.appendingPathComponent("derived/retention/derived_compaction.json")
+        let directory = session.appendingPathComponent("derived/transcript-rich/read-view-v1")
+        guard let archive = try? JSONFiles.object(receipt),
+              let mode = archive["mode"] as? String, ["transcript_only", "keep_raw"].contains(mode),
+              let generation = archive["verified_read_view_generation"] as? String,
+              let pointer = try? JSONFiles.object(directory.appendingPathComponent("selection.json")),
+              pointer["generation"] as? String == generation,
+              let basis = pointer["basis"] as? [String: Any],
+              let speaker = basis["speaker_resolution"] as? [String: Any],
+              let state = speaker["state"] as? String, let fingerprint = speaker["selection_fingerprint"] as? String,
+              let row = pointer["markdown"] as? [String: Any],
+              row["path"] as? String == "derived/transcript-rich/read-view-v1/generations/\(generation)/transcript.read.md",
+              let python = try? PythonRuntime.resolve(),
+              (try? Tooling.runPathQuietAllowingExitCodes(
+                  python, [PathURLs.fileURL("scripts/verify-archived-speaker-selection.py").path, session.path,
+                           "--verify-only", "--read-view-generation", generation], allowedExitCodes: [0, 2]
+              )) == 0,
+              let url = identityURL(row, session: session)
+        else { return nil }
+        let source = ["provisional", "unavailable"].contains(state) ? provisionalSelection(session) : selection(session)
+        guard let source, source.state == state, source.payload["semantic_fingerprint"] as? String == fingerprint
+        else { return nil }
+        return Selection(payload: source.payload, transcript: url, state: state, speakerProfile: source.speakerProfile,
+                         fallbackReason: source.fallbackReason,
+                         readViewWarning: "derived audio was archived; showing the preserved transcript without a new audio audit")
     }
 
     private static func readingProjection(_ session: URL, source: Selection, python: URL) -> Selection {
@@ -6644,7 +6690,7 @@ enum TranscriptCommands {
         } else {
             profile = try selectedProfile(requestedProfile, session: session)
             if requestedProfile == "auto",
-               let selection = SpeakerResolvedTranscriptState.verified(session) {
+               let selection = SpeakerResolvedTranscriptState.archivedReadView(session) ?? SpeakerResolvedTranscriptState.verified(session) {
                 speakerSelection = selection
                 url = selection.transcript
                 kind = selection.speakerProfile
@@ -10125,7 +10171,7 @@ enum FinishCommands {
 
         Refreshes readiness, attempts a normal guarded export with JSON evidence included by default,
         then writes a retention plan and provider payload manifest. When the export succeeds it also
-        compacts the session to selected text and structured provenance. Use --keep-debug-artifacts
+        defers automatic audio archival until 48 hours after capture end. Use --keep-debug-artifacts
         to preserve raw capture and the complete diagnostic workspace.
         """)
     }
@@ -10140,6 +10186,11 @@ enum RetentionCommands {
 
         var remaining = args
         let mode = remaining.removeFirst()
+        if mode == "maintain" {
+            let helper = PathURLs.fileURL("scripts/retention_storage.py")
+            try Tooling.runPath(try PythonRuntime.resolve(), [helper.path] + remaining)
+            return
+        }
         if mode == "compact" {
             try DerivedCompactionCommands.run(remaining)
             return
@@ -10193,6 +10244,8 @@ enum RetentionCommands {
           murmurmark retention compact apply ./session|latest|all --mode transcript_only
               --confirm-delete-derived-media --confirm-delete-raw [--older-than 7d] [--exclude-pinned]
           murmurmark retention compact verify ./session|latest|all [--older-than 7d] [--exclude-pinned]
+          murmurmark retention maintain plan|apply archive|pins|corpus [--session SESSION_ID]
+          murmurmark retention maintain restore pins --session SESSION_ID
 
         Plan mode writes SESSION/derived/retention/retention_plan.json and does not delete files.
         Apply mode can delete raw CAF only when the policy requests it, export manifest is successful,
@@ -10247,10 +10300,14 @@ enum DerivedCompactionCommands {
             let status = try Tooling.runPathQuietAllowingExitCodes(
                 try PythonRuntime.resolve(),
                 [try script().path] + command,
-                allowedExitCodes: [0, 2]
+                allowedExitCodes: [0, 2, 3]
             )
             print("")
             print("derived_compaction:")
+            if status == 3 {
+                print("  status: deferred_until_48h")
+                return
+            }
             let manifestURL = session.appendingPathComponent(
                 "derived/retention/derived_compaction.json"
             )
@@ -11200,14 +11257,12 @@ final class SessionRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         guard fileManager.fileExists(atPath: storagePreflight.path) else {
             throw CLIError("recording storage preflight not found: \(storagePreflight.path)")
         }
-        try Tooling.runPath(
-            try PythonRuntime.resolve(),
-            [
-                storagePreflight.path,
-                "--capture-out", outputDirectory.path,
-                "--sessions-root", PathURLs.fileURL("sessions").path,
-            ]
-        )
+        let storageStart = ProcessInfo.processInfo.systemUptime
+        let python = try PythonRuntime.resolve()
+        let storageArgs = [storagePreflight.path, "--capture-out", outputDirectory.path,
+                           "--sessions-root", PathURLs.fileURL("sessions").path]
+        try Tooling.runPath(python, storageArgs)
+        let prepareStart = ProcessInfo.processInfo.systemUptime
         try prepareDirectories()
         let eventLog = try EventLog(url: outputDirectory.appendingPathComponent("events.jsonl"))
         events = eventLog
@@ -11382,8 +11437,11 @@ final class SessionRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
                 voiceProcessingMic = capture
             }
 
+            let streamStart = ProcessInfo.processInfo.systemUptime
             startDate = Date()
             var startedFields: [String: Any] = [
+                "storage_preflight_sec": prepareStart - storageStart,
+                "capture_prepare_sec": streamStart - prepareStart,
                 "target": targetBundleID ?? "system",
                 "mic": microphoneID,
                 "mic_backend": microphoneBackend.rawValue,
@@ -11400,6 +11458,7 @@ final class SessionRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
                 try await startScreenCaptureStream()
             }
             captureStarted = true
+            startedFields["capture_startup_sec"] = ProcessInfo.processInfo.systemUptime - prepareStart
             startedFields["screen_capture_startup_retry_count"] = screenCaptureStartupRetryCount
             try eventLog.write(type: "capture.started", fields: startedFields)
             if liveWorkerEnabled {
@@ -11416,6 +11475,22 @@ final class SessionRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
                     startLiveConsole(eventLog: eventLog)
                 } else {
                     print("live preview: murmurmark live watch \(PathDisplay.display(outputDirectory))")
+                }
+            }
+            // Housekeeping may be slow. It has its own deadline and never owns the recorder.
+            let maintenance = Process()
+            maintenance.executableURL = python
+            maintenance.arguments = storageArgs + ["--maintenance"]
+            maintenance.standardInput = FileHandle.nullDevice
+            maintenance.qualityOfService = .background
+            do { try maintenance.run() }
+            catch { fputs("warning: storage maintenance deferred: \(error)\n", stderr) }
+            defer {
+                if maintenance.isRunning {
+                    maintenance.terminate()
+                    for _ in 0..<20 where maintenance.isRunning { usleep(25_000) }
+                    if maintenance.isRunning { kill(maintenance.processIdentifier, SIGKILL) }
+                    maintenance.waitUntilExit()
                 }
             }
             let stopReason = try await waitForRecordingStop()

@@ -448,6 +448,12 @@ class MeetingLifecycle:
                         )
                         if not self.resume or (self.deferred_is_complete() and not self.budget_deferred_actions()
                                                and publication_complete):
+                            cleanup_status = (self.state.get("working_set_cleanup") or {}).get("status", "not_attempted")
+                            if self.resume and cleanup_status in {
+                                "not_attempted", "skipped_busy", "partial_budget", "partial_error", "failed_soft",
+                            }:
+                                self.cleanup_working_set(report)
+                                self.write_report(report)
                             print_summary(report)
                             return 0
                 if self.resume:
@@ -860,9 +866,26 @@ class MeetingLifecycle:
         if actual_duration <= 0 and track_durations:
             actual_duration = max(track_durations)
         record_elapsed = float(self.state.get("record_command_elapsed_sec") or 0.0)
+        # startDate precedes stream readiness: stream startup is already in actual_duration.
+        storage, prepare, startup = 0.0, 0.0, 0.0
+        try:
+            with (self.session / "events.jsonl").open(encoding="utf-8") as events:
+                for line in events:
+                    event = json.loads(line)
+                    if event.get("type") == "capture.started":
+                        storage, prepare, startup = [
+                            max(0.0, float(event.get(k) or 0.0))
+                            for k in ("storage_preflight_sec", "capture_prepare_sec", "capture_startup_sec")
+                        ]
+                        break
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+        self.state["storage_preflight_sec"] = rounded(storage)
+        self.state["capture_startup_sec"] = rounded(startup)
+        self.state["capture_prepare_sec"] = rounded(prepare)
         self.state["capture_elapsed_sec"] = rounded(actual_duration)
         self.state["capture_finalize_elapsed_sec"] = rounded(
-            max(0.0, record_elapsed - actual_duration) if record_elapsed > 0 else 0.0
+            max(0.0, record_elapsed - actual_duration - storage - prepare)
         )
         capture_warnings = health.get("warnings") if isinstance(health.get("warnings"), list) else []
         for warning in capture_warnings:
@@ -1417,11 +1440,34 @@ class MeetingLifecycle:
         self.state["next_action"] = report["next"]["action"]
         self.state["finished_at"] = now_iso()
         self.save_state()
+        self.cleanup_working_set(report)
         self.event("lifecycle_completed", result=report["result"])
         self.write_report(report)
         self.write_final_next_action(report)
         print_summary(report)
         return 0 if report["result"] in {"ready", "ready_with_review"} else 2
+
+    def cleanup_working_set(self, report: dict[str, Any]) -> None:
+        try:
+            from meeting_working_set import cleanup_after_meeting
+
+            cleanup = cleanup_after_meeting(
+                self.session, self.project_home,
+                result=report["result"], keep_debug=bool(self.state.get("keep_debug_artifacts")),
+                interrupted=lambda: self.interrupts.requested,
+            )
+        except Exception as error:
+            cleanup = {"status": "failed_soft", "reason": str(error), "deleted_files": 0, "deleted_bytes": 0}
+        self.state["working_set_cleanup"] = cleanup
+        report["working_set_cleanup"] = cleanup
+        elapsed = float(cleanup.get("elapsed_sec") or 0)
+        self.state["working_set_cleanup_elapsed_sec"] = float(self.state.get("working_set_cleanup_elapsed_sec") or 0) + elapsed
+        for key in ("postprocessing", "total_after_stop", "total"):
+            report["elapsed_sec"][key] = rounded(report["elapsed_sec"][key] + elapsed)
+        report["elapsed_sec"]["working_set_cleanup"] = rounded(self.state["working_set_cleanup_elapsed_sec"])
+        report["budgets"] = self.budget_report(report["elapsed_sec"]["total_after_stop"])
+        self.save_state()
+        self.event("working_set_cleanup", **cleanup)
 
     def build_report(
         self,
@@ -1531,7 +1577,8 @@ class MeetingLifecycle:
         supervisor_elapsed = rounded(sum(action_times.values()))
         capture_elapsed = rounded(float(self.state.get("capture_elapsed_sec") or 0.0))
         capture_finalize_elapsed = rounded(float(self.state.get("capture_finalize_elapsed_sec") or 0.0))
-        postprocess_elapsed = rounded(capture_finalize_elapsed + supervisor_elapsed)
+        cleanup_elapsed = float(self.state.get("working_set_cleanup_elapsed_sec") or 0)
+        postprocess_elapsed = rounded(capture_finalize_elapsed + supervisor_elapsed + cleanup_elapsed)
         budgets = self.budget_report(postprocess_elapsed)
         deferred_work = self.deferred_work_report()
         resumable = result == "interrupted" or bool(self.budget_deferred_actions()) or any(
@@ -1618,6 +1665,7 @@ class MeetingLifecycle:
                 ),
                 "keep_debug_artifacts": bool(self.state.get("keep_debug_artifacts")),
             },
+            "working_set_cleanup": self.state.get("working_set_cleanup") or {"status": "not_attempted"},
             "raw": {
                 "preserved": raw_preserved,
                 "archived": raw_archived,
@@ -1626,6 +1674,8 @@ class MeetingLifecycle:
                 "after": raw_after,
             },
             "elapsed_sec": {
+                "storage_preflight": self.state.get("storage_preflight_sec", 0.0),
+                "capture_startup": self.state.get("capture_startup_sec", 0.0),
                 "capture": capture_elapsed,
                 "capture_finalize": capture_finalize_elapsed,
                 "authoritative_process": action_times.get("process", 0.0),
@@ -1633,8 +1683,11 @@ class MeetingLifecycle:
                 "enrichment": action_times.get("enrich", 0.0),
                 "postprocessing": postprocess_elapsed,
                 "supervisor_actions": supervisor_elapsed,
+                "working_set_cleanup": rounded(cleanup_elapsed),
                 "total_after_stop": postprocess_elapsed,
-                "total": rounded(capture_elapsed + postprocess_elapsed),
+                "total": rounded(capture_elapsed + postprocess_elapsed
+                                 + self.state.get("storage_preflight_sec", 0.0)
+                                 + self.state.get("capture_prepare_sec", 0.0)),
                 "actions": action_times,
             },
             "actions": actions,
@@ -1989,6 +2042,8 @@ class MeetingLifecycle:
             f"- Next: `{next_step.get('status') or 'unknown'}`",
             f"- Export: `{report['export']['status']}`",
             f"- Derived compaction: `{compaction['status']}` / `{compaction['deleted_bytes']}` bytes",
+            f"- Working-set cleanup: `{(report.get('working_set_cleanup') or {}).get('status', 'not_attempted')}` / "
+            f"`{int((report.get('working_set_cleanup') or {}).get('deleted_bytes') or 0)}` bytes",
             f"- Raw state: `{'preserved' if report['raw']['preserved'] else ('archived' if report['raw'].get('archived') else 'changed')}`",
             f"- Capture: `{elapsed['capture']:.3f}s`",
             f"- Capture finalization: `{elapsed['capture_finalize']:.3f}s`",
@@ -2082,6 +2137,7 @@ def report_freshness_key(report: dict[str, Any]) -> dict[str, Any]:
         "next": report.get("next"),
         "export": report.get("export"),
         "derived_compaction": report.get("derived_compaction"),
+        "working_set_cleanup": report.get("working_set_cleanup"),
         "raw_preserved": raw.get("preserved"),
         "raw_archived": raw.get("archived"),
     }
@@ -2133,6 +2189,9 @@ def print_summary(report: dict[str, Any]) -> None:
         f"{compaction.get('status') or 'not_attempted'} "
         f"({int(compaction.get('deleted_bytes') or 0)} bytes)"
     )
+    working_set = report.get("working_set_cleanup") or {}
+    print(f"  working_set_cleanup: {working_set.get('status') or 'not_attempted'} "
+          f"({int(working_set.get('deleted_bytes') or 0)} bytes)")
     raw_state = (
         "preserved"
         if raw.get("preserved") is True
@@ -2142,6 +2201,8 @@ def print_summary(report: dict[str, Any]) -> None:
     print(
         "  elapsed: "
         f"capture={float(elapsed.get('capture') or 0.0):.1f}s "
+        f"storage_preflight={float(elapsed.get('storage_preflight') or 0.0):.1f}s "
+        f"capture_startup={float(elapsed.get('capture_startup') or 0.0):.1f}s "
         f"capture_finalize={float(elapsed.get('capture_finalize') or 0.0):.1f}s "
         f"authoritative_process={float(elapsed.get('authoritative_process') or 0.0):.1f}s "
         f"enrichment={float(elapsed.get('enrichment') or 0.0):.1f}s "

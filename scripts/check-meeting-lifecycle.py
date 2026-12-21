@@ -635,6 +635,8 @@ def main() -> None:
             i for i, line in enumerate(actions_log) if line.startswith("enrich ")
         )
         assert ready_report["derived_compaction"]["status"] == "not_attempted"
+        assert ready_report["working_set_cleanup"]["status"] == "nothing_to_do"
+        assert "working_set_cleanup:" in ready_run.stdout
         assert not (root / "SHOULD_NOT_RUN").exists()
 
         archived_session = write_session(root, "archived")
@@ -701,19 +703,27 @@ def main() -> None:
         assert (ready_session / "fake-cli.log").read_text(encoding="utf-8") == log_before
 
         timing_session = write_session(root, "timing")
+        (timing_session / "events.jsonl").write_text(json.dumps({
+            "type": "capture.started", "storage_preflight_sec": 3, "capture_prepare_sec": 1,
+            "capture_startup_sec": 1.25,
+        }) + "\n")
         timing_run = run_supervisor(
             root,
             timing_session,
             fake,
             "review",
             "--record-elapsed-sec",
-            "2.75",
+            "6.75",
         )
         assert timing_run.returncode == 0, (timing_run.stdout, timing_run.stderr)
         timing_report = report(timing_session)
         assert timing_report["elapsed_sec"]["capture"] == 2.0
+        assert timing_report["elapsed_sec"]["storage_preflight"] == 3.0
+        assert timing_report["elapsed_sec"]["capture_startup"] == 1.25
         assert timing_report["elapsed_sec"]["capture_finalize"] == 0.75
         assert timing_report["elapsed_sec"]["total_after_stop"] >= 0.75
+        assert timing_report["result"] == "ready_with_review"
+        assert timing_report["working_set_cleanup"]["status"] == "nothing_to_do"
 
         debug_session = write_session(root, "keep-debug")
         debug_run = run_supervisor(
@@ -730,6 +740,7 @@ def main() -> None:
         assert debug_state["keep_debug_artifacts"] is True
         assert debug_state["resume_command"].endswith(" --keep-debug-artifacts")
         assert report(debug_session)["derived_compaction"]["status"] == "skipped_debug"
+        assert report(debug_session)["working_set_cleanup"]["status"] == "skipped_debug"
         debug_log = (debug_session / "fake-cli.log").read_text(encoding="utf-8")
         assert f"finish {debug_session.resolve()} --keep-debug-artifacts" in debug_log
 

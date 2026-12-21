@@ -8,8 +8,10 @@ import json
 import os
 import re
 import shlex
+import signal
+import subprocess
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
@@ -21,6 +23,8 @@ REPORT_SCHEMA = "murmurmark.derived_compaction_report/v1"
 AUDIT_SCHEMA = "murmurmark.derived_compaction_audit_event/v1"
 KEEP_RAW_MODE = "keep_raw"
 TRANSCRIPT_ONLY_MODE = "transcript_only"
+RETENTION_AGE = timedelta(hours=48)
+ARTIFACT_PIN = "derived/retention/artifact_pin.json"
 MODES = (KEEP_RAW_MODE, TRANSCRIPT_ONLY_MODE)
 MEDIA_SUFFIXES = {
     ".aac",
@@ -201,20 +205,33 @@ def all_strings(value: Any) -> Iterator[str]:
             yield from all_strings(item)
 
 
-def discover_pins(sessions_root: Path, explicit_files: list[Path]) -> tuple[set[str], list[str]]:
+def discover_pins(
+    sessions_root: Path, explicit_files: list[Path], *, strict: bool = False,
+    project_home: Path | None = None,
+) -> tuple[set[str], list[str]]:
     root = sessions_root.expanduser().resolve()
     automatic_sources: list[Path] = []
     explicit_pin_sources: list[Path] = []
     retired_sources: list[Path] = []
     reports = root / "_reports"
     if reports.is_dir():
-        automatic_sources.extend(sorted(reports.glob("**/frozen_corpus.json")))
-        automatic_sources.extend(sorted(reports.glob("**/split_manifest.json")))
-        automatic_sources.extend(sorted(reports.glob("**/*baseline*.json")))
-        automatic_sources.extend(sorted(reports.glob("**/*hard_test*.json")))
-        explicit_pin_sources.extend(sorted(reports.glob("**/pinned_sessions.json")))
-        retired_sources.extend(sorted(reports.glob("**/retired_sessions.json")))
-    policies = Path.cwd() / "policies"
+        def walk_error(error: OSError) -> None:
+            if strict:
+                raise error
+        for directory, _, files in os.walk(reports, onerror=walk_error):
+            for name in files:
+                if name == "pinned_sessions.json":
+                    explicit_pin_sources.append(Path(directory) / name)
+                elif name == "retired_sessions.json":
+                    retired_sources.append(Path(directory) / name)
+                elif name in {"frozen_corpus.json", "split_manifest.json"} or (
+                    name.endswith(".json") and ("baseline" in name or "hard_test" in name)
+                ):
+                    automatic_sources.append(Path(directory) / name)
+        automatic_sources.sort()
+        explicit_pin_sources.sort()
+        retired_sources.sort()
+    policies = (project_home if project_home is not None else Path.cwd()) / "policies"
     if policies.is_dir():
         automatic_sources.extend(sorted(policies.glob("*.json")))
     explicit_pin_sources.extend(path.expanduser() for path in explicit_files)
@@ -225,6 +242,8 @@ def discover_pins(sessions_root: Path, explicit_files: list[Path]) -> tuple[set[
         for source in dict.fromkeys(path.resolve() for path in sources if path.is_file()):
             payload = read_json(source)
             if payload is None:
+                if strict:
+                    raise ValueError(f"invalid_pin_source:{source}")
                 continue
             found = {
                 Path(value).name
@@ -240,6 +259,12 @@ def discover_pins(sessions_root: Path, explicit_files: list[Path]) -> tuple[set[
     explicit_pins, explicit_used = session_ids(explicit_pin_sources)
     retired, retired_used = session_ids(retired_sources)
     pins = (automatic_pins - retired) | explicit_pins
+    # The directory determines the pin even if its optional file policy is corrupt.
+    for marker in root.glob(f"*/{ARTIFACT_PIN}"):
+        session_name = marker.relative_to(root).parts[0]
+        if SESSION_NAME_RE.fullmatch(session_name):
+            pins.add(session_name)
+            explicit_used.append(str(marker))
     used_sources: list[str] = []
     used_sources.extend(automatic_used)
     used_sources.extend(explicit_used)
@@ -321,7 +346,22 @@ def selected_paths(session: Path) -> tuple[list[Path], list[str]]:
         elif (resolved / "transcript.md").is_file():
             relative_values.append(str((resolved / "transcript.md").relative_to(session)))
 
+    # Preserve attributed source identities without broadening compaction eligibility.
+    speaker_selection = session / "derived/transcript-rich/speaker-resolved-default-v1/selection.json"
+    if any(
+        candidate.name.startswith("transcript") and candidate.suffix == ".md"
+        and candidate.is_file() and is_within(candidate.resolve(), session.resolve())
+        for candidate in (session / value for value in relative_values)
+    ):
+        speaker_payload = read_json(speaker_selection) or {}
+        for key in ("selected_transcript", "rich_transcript", "coverage_report"):
+            row = speaker_payload.get(key)
+            value = row.get("path") if isinstance(row, dict) else None
+            if isinstance(value, str) and value:
+                relative_values.append(value)
+
     fixed = [
+        speaker_selection,
         session / "session.json",
         session / "events.jsonl",
         session / "pipeline_job.json",
@@ -350,6 +390,63 @@ def selected_paths(session: Path) -> tuple[list[Path], list[str]]:
 
 def has_selected_transcript(paths: list[Path]) -> bool:
     return any(path.suffix.lower() == ".md" and path.name.startswith("transcript") for path in paths)
+
+
+def verified_coverage_audio(session: Path) -> dict[str, Any] | None:
+    selection = session / "derived/transcript-rich/speaker-resolved-default-v1/selection.json"
+    if not os.path.lexists(selection):
+        return None
+    data = read_json(selection)
+    if selection.resolve() != selection or data is None:
+        raise ValueError("invalid_speaker_selection")
+    if data.get("state") != "selected":
+        return None
+    check = subprocess.run([sys.executable, str(Path(__file__).with_name("select-speaker-resolved-transcript.py")),
+                            str(session), "--verify-only", "--require-speaker-resolved"], capture_output=True, timeout=60)
+    if check.returncode:
+        raise ValueError("speaker_selection_not_current")
+    report = session / data["coverage_report"]["path"]
+    if report.resolve() != report or not report.is_relative_to(session / "derived"):
+        raise ValueError("unsafe_coverage_report")
+    row = (read_json(report) or {})["source"]["remote_audio"]
+    remote = session / row["path"]
+    if (remote.resolve() != remote or not remote.is_relative_to(session / "derived") or remote.suffix != ".wav"
+            or not re.fullmatch(r"[0-9a-f]{64}", row["sha256"]) or compare_identities(session, [row])):
+        raise ValueError("coverage_audio_changed")
+    return {key: row[key] for key in ("path", "bytes", "sha256")}
+
+
+def verified_read_view(session: Path) -> tuple[str, dict[Path, dict[str, Any]]] | None:
+    directory = session / "derived/transcript-rich/read-view-v1"
+    pointer = directory / "selection.json"
+    if not pointer.exists() and not pointer.is_symlink():
+        return None
+    if pointer.resolve() != pointer or not Path(__file__).with_name("verify-archived-speaker-selection.py").is_file():
+        raise ValueError("unsafe_pointer_or_missing_archive_reader")
+    raw = pointer.read_bytes()
+    data = json.loads(raw)
+    generation = data.get("generation")
+    if not isinstance(generation, str) or not re.fullmatch(r"[0-9a-f]{64}", generation):
+        raise ValueError("invalid_read_view_pointer")
+    bound = {pointer: {**path_identity(pointer, session, hash_content=False),
+                       "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}}
+    for key, filename in (("markdown", "transcript.read.md"), ("rich", "transcript.read.json")):
+        path = directory / "generations" / generation / filename
+        if (path.resolve() != path or not path.is_file()
+                or (data.get(key) or {}).get("path") != str(path.relative_to(session))):
+            raise ValueError("invalid_read_view_path")
+        identity = path_identity(path, session, hash_content=True)
+        if any(identity[field] != data[key].get(field) for field in ("bytes", "sha256")):
+            raise ValueError("read_view_output_changed")
+        bound[path] = identity
+    check = subprocess.run(
+        [sys.executable, str(Path(__file__).with_name("verify-transcript-read-view.py")),
+         str(session), "--verify-only", "--expected-generation", generation],
+        timeout=30, capture_output=True, check=False,
+    )
+    if check.returncode != 0 or sha256_file(pointer) != bound[pointer]["sha256"]:
+        raise ValueError("read_view_not_current")
+    return generation, bound
 
 
 def media_inventory(session: Path) -> tuple[list[dict[str, Any]], list[str]]:
@@ -479,6 +576,8 @@ def pipeline_blockers(session: Path, allow_active_lifecycle: bool) -> list[str]:
 @contextmanager
 def compaction_lock(session: Path) -> Iterator[None]:
     lock_path = session / "derived/retention/derived_compaction.lock"
+    if lock_path.is_symlink():
+        raise ValueError("unsafe_compaction_lock")
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("a+", encoding="utf-8") as handle:
         try:
@@ -489,6 +588,19 @@ def compaction_lock(session: Path) -> Iterator[None]:
             yield
         finally:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+@contextmanager
+def idle_session(session: Path, sessions_root: Path):
+    with ExitStack() as stack:
+        for path in (sessions_root / ".murmurmark-processing/lease.lock",
+                     session / "derived/meeting-lifecycle/lifecycle.lock"):
+            if any(part.is_symlink() for part in (path, *path.parents)):
+                raise ValueError(f"unsafe_lock_path:{path}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            handle = stack.enter_context(path.open("a+"))
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
 
 
 def lifecycle_lock_available(session: Path) -> bool:
@@ -529,11 +641,29 @@ def build_manifest(
         blockers.append("capture_not_completed")
     if pinned and not args.include_pinned:
         blockers.append("pinned_corpus_session")
+    if os.path.lexists(session / ARTIFACT_PIN):
+        blockers.append("file_scoped_pin_requires_retention_maintain")
     if not args.allow_active_lifecycle and not lifecycle_lock_available(session):
         blockers.append("meeting_lifecycle_lock_held")
 
     warnings = sorted(set(inventory_warnings + selected_warnings))
-    critical = [path_identity(path, session, hash_content=True) for path in selected]
+    read_view_generation = None
+    coverage_audio = None
+    bound = {}
+    if not blockers:
+        try:
+            if args.mode == KEEP_RAW_MODE:
+                coverage_audio = verified_coverage_audio(session)
+            proof = verified_read_view(session)
+            canonical = session / "derived/retention/derived_compaction.json"
+            if (proof or coverage_audio) and args.action == "apply" and manifest_path(session, args).absolute() != canonical:
+                raise ValueError("canonical_receipt_required")
+            if proof:
+                read_view_generation, bound = proof
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired) as error:
+            blockers.append(f"cannot_preserve_read_view:{error}")
+    critical = list(bound.values()) + [path_identity(path, session, hash_content=True)
+                                       for path in selected if path not in bound]
     total_bytes = sum(int(item["bytes"]) for item in inventory)
     status = "eligible" if not blockers else "blocked"
     return {
@@ -544,6 +674,8 @@ def build_manifest(
         "session": str(session),
         "session_id": str(session_payload.get("session_id") or session.name),
         "mode": args.mode,
+        "verified_read_view_generation": read_view_generation,
+        "verified_coverage_audio": coverage_audio,
         "action": args.action,
         "status": status,
         "pinned": pinned,
@@ -610,7 +742,10 @@ def apply_manifest(session: Path, manifest: dict[str, Any], args: argparse.Names
     if not manifest["eligibility"]["passed"]:
         return
 
+    guard = getattr(args, "before_delete", None)
     output_preflight_failures = compare_identities(session, manifest["retained_outputs"])
+    if manifest.get("verified_coverage_audio"):
+        output_preflight_failures.extend(compare_identities(session, [manifest["verified_coverage_audio"]]))
     if output_preflight_failures:
         manifest["status"] = "blocked"
         manifest["eligibility"]["blockers"].extend(output_preflight_failures)
@@ -620,6 +755,9 @@ def apply_manifest(session: Path, manifest: dict[str, Any], args: argparse.Names
         return
 
     inventory, warnings = media_inventory(session)
+    if guard and (inventory_fingerprint(inventory) != manifest["inventory"]["fingerprint"]
+                  or raw_files(session, read_json(session / "session.json") or {}) != (manifest["raw_audio"], [])):
+        raise ValueError("media_changed_before_delete")
     manifest["eligibility"]["warnings"] = sorted(
         set(manifest["eligibility"]["warnings"] + warnings)
     )
@@ -627,6 +765,12 @@ def apply_manifest(session: Path, manifest: dict[str, Any], args: argparse.Names
     deleted_files = 0
     deleted_bytes = 0
     derived = (session / "derived").resolve()
+    if guard:
+        guard(manifest)
+        if compare_identities(session, manifest["retained_outputs"]):
+            raise ValueError("publication_changed_before_delete")
+        # A normal timeout/stop must not split the raw pair or its durable receipt.
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM, signal.SIGTERM, signal.SIGINT})
     for item in inventory:
         path = session / str(item["path"])
         try:
@@ -642,7 +786,7 @@ def apply_manifest(session: Path, manifest: dict[str, Any], args: argparse.Names
 
     deleted_raw_files = 0
     deleted_raw_bytes = 0
-    if args.mode == TRANSCRIPT_ONLY_MODE:
+    if args.mode == TRANSCRIPT_ONLY_MODE and not failures:
         audio_root = (session / "audio").resolve()
         for item in manifest["raw_audio"]:
             path = session / str(item["path"])
@@ -903,8 +1047,29 @@ def process_session(
                 pinned=session.name in pins,
                 pin_sources=pin_sources,
             )
+            if existing_applied and not manifest["eligibility"]["passed"]:
+                # A refused upgrade must not replace the last successful deletion receipt.
+                return manifest, 2
             if args.action == "apply":
-                apply_manifest(session, manifest, args)
+                # Keep the deletion inventory and retained-output identities even after a crash.
+                if getattr(args, "before_delete", None):
+                    # Preserve a previous keep_raw receipt until an upgrade commits.
+                    pending = output.with_suffix(".pending.json")
+                    atomic_write_json(pending, manifest)
+                    if not existing_applied:
+                        atomic_write_json(output, manifest)
+                    mask = signal.pthread_sigmask(signal.SIG_BLOCK, [])
+                    try:
+                        apply_manifest(session, manifest, args)
+                        if existing_applied and manifest["status"] == "blocked":
+                            return manifest, 2
+                        atomic_write_json(output, manifest)
+                        pending.unlink(missing_ok=True)
+                    finally:
+                        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+                else:
+                    atomic_write_json(output, manifest)
+                    apply_manifest(session, manifest, args)
         atomic_write_json(output, manifest)
         atomic_write_text(markdown, manifest_markdown(manifest))
     passed = (
@@ -1072,10 +1237,32 @@ def main() -> int:
         print("transcript_only apply requires --confirm-delete-raw", file=sys.stderr)
         return 2
     sessions_root = args.sessions_root.expanduser().resolve()
-    pins, pin_sources = discover_pins(sessions_root, args.pin_file)
-    if args.target == "all":
+    after_export = (args.action == "apply" and args.mode == TRANSCRIPT_ONLY_MODE
+                    and args.require_successful_export and args.allow_active_lifecycle)
+    if after_export and args.target == "all":
+        print("post-export compaction requires a single session", file=sys.stderr)
+        return 2
+    session = None if args.target == "all" else resolve_session(args.target, sessions_root)
+    # Older installed CLI binaries also call this path immediately after export.
+    if after_export and session is not None:
+        data = read_json(session / "session.json") or {}
+        ended = parse_datetime(data.get("ended_at") or data.get("stopped_at"))
+        if ended is None or ended > datetime.now(timezone.utc) - RETENTION_AGE:
+            print("derived_compaction: deferred until 48 hours after capture end")
+            return 3
+        for rel in ("derived/meeting-lifecycle/state.json", "derived/pipeline-run/pipeline_run_state.json"):
+            path = session / rel
+            state = read_json(path)
+            if path.resolve() != path or (path.exists() and state is None) or (state or {}).get("keep_debug_artifacts"):
+                print("derived_compaction: preserved by debug or unreadable state")
+                return 2
+    try:
+        pins, pin_sources = discover_pins(sessions_root, args.pin_file, strict=after_export)
+    except ValueError as error:
+        print(f"compaction skipped: {error}", file=sys.stderr)
+        return 2
+    if session is None:
         return run_bulk(args, pins, pin_sources)
-    session = resolve_session(args.target, sessions_root)
     manifest, status = process_session(
         session,
         args,

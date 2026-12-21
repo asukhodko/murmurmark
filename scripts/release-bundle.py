@@ -145,6 +145,7 @@ def required_layout(root: Path) -> None:
         "scripts/reconcile-session-state.py",
         "scripts/murmurmark_deadline.py",
         "scripts/preflight-recording-storage.py",
+        "scripts/retention_storage.py",
         "scripts/murmurmark_processing_lease.py",
         "scripts/review_audio_evidence.py",
         "scripts/audit-review-decision-evidence.py",

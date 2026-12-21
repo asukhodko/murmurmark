@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""Regressions for attributed transcript reads after intentional audio deletion."""
+
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+BIN = Path(os.environ.get("MURMURMARK_BIN", ROOT / ".build/debug/murmurmark")).resolve()
+
+spec = importlib.util.spec_from_file_location(
+    "archive", Path(__file__).with_name("verify-archived-speaker-selection.py")
+)
+archive = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(archive)
+
+
+def write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value), encoding="utf-8")
+
+
+class ArchivedSelectionTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="murmurmark-archive-selection-")
+        self.addCleanup(self.temporary.cleanup)
+        self.session = Path(self.temporary.name).resolve()
+        self.directory = self.session / "derived/coverage"
+        self.directory.mkdir(parents=True)
+        self.markdown = self.directory / "transcript.rich.shadow.md"
+        self.markdown.write_text("# remote_speaker_01\nPreserved text.\n", encoding="utf-8")
+        self.rich = self.directory / "transcript.rich.shadow.json"
+        write_json(self.rich, {"words": ["Preserved", "text"]})
+        self.dependency = self.session / "derived/evidence.json"
+        write_json(self.dependency, {"evidence": "unchanged"})
+        identity = archive.selector.identity(self.dependency, self.session)
+        self.remote = self.session / "derived/asr/remote.wav"
+        self.report = {
+            "source": {
+                "remote_audio": {"path": "derived/asr/remote.wav", "exists": True, "bytes": 100, "sha256": "former"},
+                "v2_artifacts": {"report": identity},
+                **{key: identity for key in ("dialogue", "raw_remote_json", "v1_report", "v1_attribution")},
+            }
+        }
+        self.report_path = self.directory / "report.json"
+        write_json(self.report_path, self.report)
+        write_json(self.directory / "artifact_manifest.json", {
+            "schema": archive.coverage.MANIFEST_SCHEMA,
+            "artifacts": {p.name: archive.selector.sha256_file(p)
+                          for p in (self.report_path, self.markdown, self.rich)},
+        })
+        self.receipt = {
+            "schema": "murmurmark.derived_compaction/v1", "mode": "transcript_only",
+            "status": "verified", "session": str(self.session),
+            "verification": {"passed": True, "raw_deleted": True, "retained_outputs_preserved": True},
+            "raw_audio": [{"path": "audio/mic/000001.caf"}, {"path": "audio/remote/000001.caf"}],
+            "retained_outputs": [archive.selector.identity(p, self.session) for p in (self.markdown, self.dependency)],
+        }
+        self.receipt_path = self.session / "derived/retention/derived_compaction.json"
+        write_json(self.receipt_path, self.receipt)
+        self.payload = {
+            "state": "selected", "coverage_report": archive.selector.identity(self.report_path, self.session),
+            "rich_transcript": archive.selector.identity(self.rich, self.session),
+        }
+        self.selection = patch.object(archive.selector, "verify_selection", return_value=(
+            self.payload, ["coverage_verification_failed"]
+        )).start()
+        self.promotion = patch.object(archive.coverage, "verify_v3_promotion", return_value=True).start()
+        self.addCleanup(patch.stopall)
+
+    def test_archive_can_read_preserved_attribution(self):
+        self.assertTrue(archive.verify(self.session))
+
+    def test_keep_raw_needs_exact_removed_coverage_input_and_intact_raw(self):
+        self.receipt.update(mode="keep_raw", verified_coverage_audio={
+            key: self.report["source"]["remote_audio"][key] for key in ("path", "bytes", "sha256")
+        })
+        self.receipt["verification"].update(raw_deleted=False, raw_preserved=True)
+        for row in self.receipt["raw_audio"]:
+            p = self.session / row["path"]
+            p.parent.mkdir(parents=True)
+            p.write_bytes(b"raw")
+            row["bytes"] = 3
+        write_json(self.receipt_path, self.receipt)
+        self.assertTrue(archive.verify(self.session))
+        self.receipt["verified_coverage_audio"]["sha256"] = "wrong"
+        write_json(self.receipt_path, self.receipt)
+        self.assertFalse(archive.verify(self.session))
+        self.receipt["verified_coverage_audio"]["sha256"] = self.report["source"]["remote_audio"]["sha256"]
+        write_json(self.receipt_path, self.receipt)
+        p.unlink()
+        self.assertFalse(archive.verify(self.session))
+
+    def test_absent_receipt_is_not_an_archive(self):
+        self.receipt_path.unlink()
+        self.assertFalse(archive.verify(self.session))
+
+    def test_incomplete_or_unrelated_receipt_is_rejected(self):
+        for key, value in (("mode", "keep_raw"), ("status", "partial"), ("session", "/other"),
+                           ("raw_audio", []), ("retained_outputs", []), ("verification", {})):
+            with self.subTest(key=key):
+                write_json(self.receipt_path, {**self.receipt, key: value})
+                self.assertFalse(archive.verify(self.session))
+
+    def test_retained_text_and_evidence_cannot_change(self):
+        for path in (self.markdown, self.rich, self.dependency, self.report_path):
+            with self.subTest(path=path.name):
+                original = path.read_bytes()
+                path.write_bytes(original + b"changed")
+                self.assertFalse(archive.verify(self.session))
+                path.write_bytes(original)
+
+    def test_only_removed_audio_may_be_missing(self):
+        self.dependency.unlink()
+        self.assertFalse(archive.verify(self.session))
+
+    def test_recreated_audio_requires_normal_verification(self):
+        for path in (self.remote, self.session / "audio/mic/000001.caf"):
+            with self.subTest(path=str(path)):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"different audio")
+                self.assertFalse(archive.verify(self.session))
+                path.unlink()
+
+    def test_policy_stays_required(self):
+        self.promotion.return_value = False
+        self.assertFalse(archive.verify(self.session))
+
+    def test_unrelated_selector_failures_cannot_be_waived(self):
+        for reasons in ([], ["selection_output_stale"], ["coverage_verification_failed", "selection_policy_stale"]):
+            with self.subTest(reasons=reasons):
+                self.selection.return_value = (self.payload, reasons)
+                self.assertFalse(archive.verify(self.session))
+
+    def test_corrupt_receipt_is_rejected(self):
+        self.receipt_path.write_text("{", encoding="utf-8")
+        self.assertFalse(archive.verify(self.session))
+
+    def test_compaction_keeps_source_identities_beneath_read_view(self):
+        compaction = archive.load_script("compact-derived-artifacts")
+        view = self.session / "derived/read-view/transcript.read.md"
+        view.parent.mkdir(parents=True)
+        view.write_text("# Reading view\n", encoding="utf-8")
+        write_json(self.session / "derived/outcome/outcome.json", {
+            "summary": {"transcript_path": str(view.relative_to(self.session))}
+        })
+        pointer = self.session / archive.selector.DEFAULT_OUTPUT_DIR / "selection.json"
+        write_json(pointer, {**self.payload, "selected_transcript": archive.selector.identity(self.markdown, self.session)})
+        paths, warnings = compaction.selected_paths(self.session)
+        self.assertFalse(warnings)
+        self.assertTrue({view, pointer, self.markdown, self.rich, self.report_path} <= set(paths))
+
+    def test_orphaned_pointer_does_not_make_session_eligible(self):
+        compaction = archive.load_script("compact-derived-artifacts")
+        pointer = self.session / archive.selector.DEFAULT_OUTPUT_DIR / "selection.json"
+        write_json(pointer, {**self.payload, "selected_transcript": archive.selector.identity(self.markdown, self.session)})
+        paths, _ = compaction.selected_paths(self.session)
+        self.assertFalse(compaction.has_selected_transcript(paths))
+
+
+class ArchivedReadViewTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="murmurmark-archived-read-")
+        self.addCleanup(tmp.cleanup)
+        fixtures = archive.load_script("check-derived-compaction")
+        self.s = fixtures.write_session(Path(tmp.name).resolve(), "2026-01-01_01-00-00")
+        _, _, outcome = archive.load_script("check-transcript-read-view").fixture(self.s, "provisional")
+        pointer = self.s / archive.view.PROVISIONAL
+        selection = archive.view.read(pointer)
+        selection.update(schema="murmurmark.provisional_speaker_transcript_selection/v1",
+                         selected_speaker_profile="remote_speaker_provisional_v1", fallback_reason="fixture")
+        selection["selected_transcript"]["bytes"] = (self.s / "transcript.md").stat().st_size
+        write_json(pointer, selection)
+        outcome["summary"] = {"transcript_path": "transcript.md"}
+        write_json(self.s / "derived/outcome/outcome.json", outcome)
+        write_json(self.s / "derived/synthesis-simple/extractive/quality_verdict.json",
+                   {"selected_transcript_profile": outcome["selected_profile"]})
+        self.pub = archive.view.materialize(self.s, outcome)
+        pf = archive.load_script("preflight-recording-storage")
+        self.compactor = pf.compaction
+        self.args = pf.compaction_args(self.s, pf.compaction.TRANSCRIPT_ONLY_MODE)
+
+    def apply(self):
+        return self.compactor.process_session(self.s, self.args, pins=set(), pin_sources=[])
+
+    def test_failed_live_verification_does_not_delete_audio(self):
+        # The synthetic selection has no acoustic evidence for the live verifier.
+        manifest, code = self.apply()
+        self.assertEqual(code, 2)
+        self.assertIn("cannot_preserve_read_view:read_view_not_current", manifest["eligibility"]["blockers"])
+        self.assertTrue((self.s / "audio/remote/000001.caf").is_file())
+        self.assertTrue((self.s / "derived/preprocess/audio/mic_for_asr.wav").is_file())
+
+    def test_refused_upgrade_keeps_previous_receipt(self):
+        self.args.mode = "keep_raw"
+        # First establish an actual successful receipt; the later upgrade loses live evidence.
+        self.assertEqual(self.apply()[1], 2)
+        with patch.object(self.compactor.subprocess, "run", return_value=SimpleNamespace(returncode=0)):
+            self.assertEqual(self.apply()[1], 0)
+        self.assertTrue(archive.verified_read_view(self.s, self.pub["generation"]))
+        receipt = self.s / "derived/retention/derived_compaction.json"
+        before = receipt.read_bytes()
+        self.args.mode = "transcript_only"
+        self.assertEqual(self.apply()[1], 2)
+        self.assertEqual(receipt.read_bytes(), before)
+        self.assertTrue((self.s / "audio/remote/000001.caf").is_file())
+
+    @unittest.skipUnless(BIN.is_file(), "built CLI required for end-to-end transcript read")
+    def test_cli_reads_archived_file_with_provisional_warning(self):
+        self.check_cli_read()
+
+    @unittest.skipUnless(BIN.is_file(), "built CLI required for end-to-end transcript read")
+    def test_cli_keeps_reading_provisional_generation_with_raw_present(self):
+        self.args.mode = "keep_raw"
+        self.check_cli_read()
+        self.assertTrue((self.s / "audio/remote/000001.caf").is_file())
+
+    def check_cli_read(self):
+        with patch.object(self.compactor.subprocess, "run", return_value=SimpleNamespace(returncode=0)):
+            self.assertEqual(self.apply()[1], 0)
+        cmd = [str(BIN), "transcript", str(self.s), "--sessions-root", str(self.s.parent)]
+        env = {**os.environ, "MURMURMARK_HOME": str(ROOT), "MURMURMARK_PYTHON": sys.executable}
+        path = subprocess.run([*cmd, "--path-only"], env=env, cwd=ROOT, capture_output=True)
+        self.assertEqual(path.returncode, 0, path.stderr.decode())
+        self.assertEqual((ROOT / path.stdout.decode().strip()).resolve(), self.s / self.pub["path"])
+        result = subprocess.run([*cmd, "--cat"], env=env, cwd=ROOT, capture_output=True, check=True)
+        self.assertTrue(result.stdout.endswith((self.s / self.pub["path"]).read_bytes()))
+        self.assertIn(b"audio was archived", result.stderr)
+        self.assertIn(b"attribution is provisional", result.stderr)
+
+    def test_verified_provisional_publication_survives_only_as_the_same_generation(self):
+        generation = self.pub["generation"]
+        self.assertFalse(archive.verified_read_view(self.s, generation))
+        with patch.object(self.compactor.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as check:
+            manifest, code = self.apply()
+        self.assertIn(generation, check.call_args.args[0])
+        self.assertEqual(code, 0)
+        self.assertEqual(manifest["verified_read_view_generation"], generation)
+        self.assertTrue(archive.verified_read_view(self.s, generation))
+        self.assertFalse(archive.verified_read_view(self.s, "0" * 64))
+        for target in (self.s / self.pub["path"], self.s / archive.view.PROVISIONAL,
+                       self.s / archive.view.PLAN / "review_decisions.jsonl",
+                       self.s / "audio/remote/000001.caf"):
+            with self.subTest(target=target):
+                old = target.read_bytes() if target.exists() else None
+                target.write_bytes(b"changed")
+                self.assertFalse(archive.verified_read_view(self.s, generation))
+                if old is None:
+                    target.unlink()
+                else:
+                    target.write_bytes(old)
+                self.assertTrue(archive.verified_read_view(self.s, generation))
+
+
+if __name__ == "__main__":
+    unittest.main()

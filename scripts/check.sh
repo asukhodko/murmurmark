@@ -147,7 +147,10 @@ swiftlint lint --quiet
 "$python_bin" scripts/check-release-quality.py
 MURMURMARK_BIN="$repo_root/.build/debug/murmurmark" \
   "$python_bin" scripts/check-derived-compaction.py
+"$python_bin" scripts/check-archived-speaker-selection.py
 "$python_bin" scripts/check-recording-storage-preflight.py
+"$python_bin" scripts/check-retention-storage.py
+"$python_bin" scripts/check-meeting-working-set.py
 MURMURMARK_BIN="$repo_root/.build/debug/murmurmark" \
   "$python_bin" scripts/check-meeting-lifecycle.py
 "$python_bin" scripts/check-meeting-lifecycle-corpus.py

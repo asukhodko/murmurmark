@@ -260,11 +260,14 @@ def main() -> int:
             baseline_manifest,
             {"sessions": [{"session_id": pinned.name}]},
         )
+        policy_manifest = root / "policies/historical.json"
+        write_json(policy_manifest, {"sessions": [pinned.name]})
         auto_pinned_plan = run(root, "plan", str(pinned))
         assert auto_pinned_plan.returncode == 2
         auto_pinned_manifest = manifest(pinned)
         assert "pinned_corpus_session" in auto_pinned_manifest["eligibility"]["blockers"]
         assert str(baseline_manifest.resolve()) in auto_pinned_manifest["pin_sources"]
+        assert str(policy_manifest.resolve()) in auto_pinned_manifest["pin_sources"]
         retired_manifest = root / "sessions/_reports/private-archive/retired_sessions.json"
         write_json(
             retired_manifest,
