@@ -339,9 +339,20 @@ unknown completion time, missing transcripts/raw or unsafe paths prevent deletio
 are repeated while holding nonblocking processing and lifecycle locks; busy work is deferred.
 The compactor persists its inventory before unlinking files and verifies retained outputs afterwards.
 For a published reading view, `transcript_only` first verifies its exact generation with audio
-still present, then records the generation and the SHA-256 of its pointer, JSON and Markdown in the
-canonical session receipt. If this check fails, it leaves the audio in place. After archival,
+still present, then records the generation and the SHA-256 of its pointer, JSON, Markdown and
+present source/review inputs in the canonical session receipt. Empty review files must remain
+empty and present. If this check fails, it leaves the audio in place. After archival,
 `transcript` can read that same publication; it does not certify speaker identities or unblock export.
+
+For supported v1 predecessors, the verifier uses the installed code to rebuild the saved view
+in memory from the selected source and current queue, retaining the original implementation
+metadata. Both outputs must match byte for byte. It checks the outcome link, profile, gates,
+speaker resolution and source hashes. A legacy provisional publisher is accepted for storage
+only after checking the exact referenced evidence, never by choosing another candidate.
+Explicit absence of evidence can preserve an unavailable result without labels, never a speaker.
+Unknown implementations, stale decisions, changed evidence or incomplete queues block archival.
+See [archive compatibility](../project/2026-12-21-archive-compatibility.md).
+
 Below the minimum reserve only, synchronous recovery gets at most 15 seconds and the recorder
 rechecks free space. Routine maintenance has a 120-second limit and stops with the recorder.
 The queue checkpoints the attempted session before verification and rotates past it on restart.

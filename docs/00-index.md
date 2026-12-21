@@ -1,6 +1,7 @@
 # Documentation Index
 
 Current goal: [Adaptive Reference Alignment v1](project/current-goal.md).
+Storage follow-up verified: [Archive Publication Compatibility v1](project/2026-12-21-archive-compatibility.md).
 Next: qualify bounded ASR compute. Previous: [Publication & Storage Reliability v1](project/2026-12-21-publication-storage.md).
 The [previous handoff checks](testing/2026-09-30-review-safe-handoff.md) cover a narrower set of edits.
 October checkpoints: [interval checks and shared listening](project/2026-10-06-transcript-evidence-repair.md)

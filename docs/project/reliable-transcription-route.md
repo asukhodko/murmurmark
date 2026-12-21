@@ -525,6 +525,11 @@ is selected only while every source/output hash and the qualified algorithm hash
 
 ## Current Executable Goal
 
+The [archive compatibility check](2026-12-21-archive-compatibility.md) verified 19 unchanged
+publications and rejected one with changed review inputs. It does not certify attribution.
+After alignment, audit lost words between raw ASR and publication separately from acoustic
+loss. Protect short answers, conditions and changes of speaker. Coverage is not minority recall.
+
 [Adaptive Reference Alignment v1](current-goal.md) compares local delay tracking with fixed delay
 before FIR. Protect local speech and double-talk; fall back on ambiguous evidence.
 

@@ -8,7 +8,10 @@ The frozen strict publisher, primary ASR producer, base dialogue and policies ar
 After independently verifying the existing speaker selection, `evaluate-outcome.py` publishes
 `derived/transcript-rich/read-view-v1/generations/<digest>/transcript.read.json/.md`. The default
 `murmurmark transcript` selects this projection only while source identities, current outcome,
-queue snapshot and renderer identities agree. Read commands never generate it or run inference.
+queue snapshot and renderer identities agree. For a relocated installation, the read view
+checks the complete set of queue scripts by filename and digest in one directory. Session
+inputs must still match in place. A supported predecessor of the renderer requires byte-exact
+in-memory replay of both outputs. Read commands never write the view or run inference.
 The CLI verifies the captured generation ID and opens that immutable file, not a later pointer.
 Missing/stale projection falls back to the verified source with an explicit CLI warning.
 `--aggregate`, explicit profiles and reviewed-name rich views keep their existing semantics.
@@ -120,9 +123,9 @@ Both immutable JSON and Markdown are written before the selection pointer. Verif
 stale code/audio and ordinary read commands do not run inference or rewrite session artifacts.
 Coverage remains label coverage, not measured accuracy. Strict promotion/export gates are unchanged.
 
-After verified `transcript_only` archival, the default `transcript` command may display the exact
+After verified `transcript_only` or `keep_raw` archival, the default `transcript` command may display the exact
 generation verified before audio deletion. It checks the compaction receipt, retained identities,
-current review inputs and publication hashes, and warns that audio cannot be audited again.
+current review inputs and publication hashes, and warns that playback is not a new audio audit.
 Preliminary labels remain preliminary; this receipt is not used by processing or export.
 
 ## Complete Review Queue

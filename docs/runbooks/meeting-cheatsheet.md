@@ -91,18 +91,6 @@ murmurmark meeting --resume sessions/<session-id>
 
 Resume does not start another recording.
 
-## Open The Result
-
-The final lifecycle summary already prints the paths. The low-level accessors remain available:
-
-```bash
-SESSION="sessions/<session-id>"
-
-murmurmark status "$SESSION"
-murmurmark outcome "$SESSION"
-murmurmark transcript "$SESSION"
-murmurmark notes "$SESSION"
-cat "$(murmurmark transcript "$SESSION" --path-only)"
 After `ready` or `ready_with_review`, `meeting` automatically removes reproducible primary-ASR
 WAV windows, independently of export. The summary shows `working_set_cleanup`. This light cleanup
 keeps raw CAF, review audio, prepared inputs and ASR JSON caches; pins and `--keep-debug-artifacts`
@@ -128,7 +116,12 @@ jq '{created_at,status,elapsed_sec,budget_sec,candidate_session_count,checked:(.
 
 A blocked archive is skipped on subsequent attempts until tracked inputs change or the retry
 delay expires. Inspect `recording_storage_queue.json` in the same directory for the cursor.
-Never bypass a stale publication check by deleting audio.
+After a supported update MurmurMark automatically checks whether the saved JSON and Markdown
+can be reproduced. A successful check alone does not override pins, debug mode or the 48-hour window.
+`read_view_inputs_changed` means the saved publication no longer matches its inputs, for example
+after a review edit. Inspect the selected transcript, outcome and review queue before republishing.
+`read_view_speaker_unverified` or `read_view_implementation_unknown` means the evidence or
+publisher could not be verified. Keep the audio. Do not edit hashes or remove the pointer.
 
 To inspect a preserved provisional version after a software change:
 `murmurmark transcript "$SESSION" --historical --cat`. The generation digest is on stderr.
@@ -138,6 +131,18 @@ For existing archives, `murmurmark retention maintain plan archive` lists totals
 Use `murmurmark retention maintain apply archive` to compress large JSON diagnostics without
 changing the paths or bytes of transcripts or deleting additional audio.
 
+## Open The Result
+
+The final lifecycle summary already prints the paths. The low-level accessors remain available:
+
+```bash
+SESSION="sessions/<session-id>"
+
+murmurmark status "$SESSION"
+murmurmark outcome "$SESSION"
+murmurmark transcript "$SESSION"
+murmurmark notes "$SESSION"
+cat "$(murmurmark transcript "$SESSION" --path-only)"
 ```
 
 ## Low-Level Recovery
