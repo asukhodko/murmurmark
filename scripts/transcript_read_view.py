@@ -90,7 +90,8 @@ def basis(session: Path, outcome: dict) -> dict:
     return {"source_selection": str(selection_path.relative_to(session)),
             "speaker_resolution": speaker, "context": context(outcome),
             "inputs": [identity(p) for p in inputs],
-            "implementations": [identity(p.resolve()) for p in implementations],
+            # A release bundle can move without changing the renderer or the source session.
+            "implementations": [{"path": p.name, "sha256": sha(p)} for p in implementations],
             "queue_fingerprint": snapshot["fingerprint"] if snapshot else None}
 
 

@@ -110,6 +110,14 @@ def main():
             assert V.verified_path(session, mismatched) is None
             with patch.object(V.publication, "__file__", str(session / "missing_implementation.py")):
                 assert V.verified_path(session, outcome) is None
+            source = Path(V.publication.__file__)
+            relocated = session / source.name
+            relocated.write_bytes(source.read_bytes())
+            with patch.object(V.publication, "__file__", str(relocated)):
+                assert V.verified_path(session, outcome) == path
+                assert V.materialize(session, outcome) == result
+                relocated.write_bytes(b"# changed renderer")
+                assert V.verified_path(session, outcome) is None
             progress = session / V.PLAN / "review_decisions_progress.json"
             historical = {**question, "source_audit_id": "historical:text:m", "utterance_ids": ["m"],
                           "decision": "needs_review", "status": "reviewed", "label": "historical_open"}
