@@ -157,13 +157,16 @@ scenario = os.environ.get("FAKE_MEETING_SCENARIO", "review")
 with (session / "fake-cli.log").open("a", encoding="utf-8") as handle:
     handle.write(" ".join(args) + "\n")
 
-current_action = json.loads((session / "derived/meeting-lifecycle/state.json").read_text())["current_action"]
+state = json.loads((session / "derived/meeting-lifecycle/state.json").read_text())
+current_action = state["current_action"]
 if current_action == os.environ.get("FAKE_MEETING_SLOW_ACTION"):
     (session / "fake-slow-pid").write_text(str(os.getpid()))
     signal.signal(signal.SIGINT, lambda *_: sys.exit(130))
     time.sleep(30)
 if command in {"enrich", "report", "review", "finish"}:
     signal.signal(signal.SIGINT, lambda *_: sys.exit(130))
+# Mandatory speaker attribution and finalization also call report.
+if current_action in (state.get("optional_budget") or {}).get("scope", []):
     time.sleep(float(os.environ.get("FAKE_MEETING_OPTIONAL_DELAY", "0")))
 
 if command == "inspect":
@@ -1071,6 +1074,10 @@ def main() -> None:
         assert shared.returncode == 0, (shared.stdout, shared.stderr)
         assert time.monotonic() - started < 3.5
         shared_report = report(shared_session)
+        budget = shared_report["budgets"]["optional_budget"]
+        assert budget["limit_sec"] == 1.5 and "enrich" in budget["scope"]
+        spent = sum(shared_report["actions"][name].get("duration_sec") or 0 for name in budget["scope"])
+        assert spent <= budget["limit_sec"] + 0.5, (spent, shared_report)
         assert shared_report["deferred_work"]["pending_actions"], shared_report
         assert shared_report["actions"]["enrich"]["status"] == "passed"
         assert shared_report["raw"]["preserved"]
