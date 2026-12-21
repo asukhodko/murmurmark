@@ -6,8 +6,8 @@ Updated: 2026-12-21
 YAML владеет статусами и зависимостями. `docs/project/current-goal.md` раскрывает единственную
 исполняемую цель. Завершённые эксперименты остаются в `docs/research/`, `docs/testing/` и
 `docs/history/`, но не определяют текущий приоритет.
-После [проверки архива](../project/2026-12-21-archive-compatibility.md) приоритет:
-локальная задержка remote перед FIR без потери Me. [Критерии приёмки](../project/current-goal.md).
+После [проверки задержки](../research/2026-12-21-adaptive-reference-alignment-v1.md)
+приоритет: повторное использование распознавания без потери слов. [Критерии приёмки](../project/current-goal.md).
 ## Правила Планирования
 - В работе находится ровно одна цель со статусом `current`.
 - Основной путь заканчивается надёжной speaker-resolved транскрибацией, а не производными заметками.
@@ -102,9 +102,9 @@ Raw CAF и batch output authoritative. Live Shadow capture-safe, но advisory; 
 | Word-Level Chronology Localization v1 | `done` | 9/14 residual rows and 52.83/89.97s closed; final bound 5 rows / 37.14s |
 | Review-Safe Attributed Handoff v1 | `done` | Review compatibility, scope/provenance, deadlines and coherent queue; three cached replays |
 | Publication & Storage Reliability v1 | `done` | 3167/3167 и 4294/4295 меток сохранены; 8 исторических версий; очередь 1+21 |
-| Adaptive Reference Alignment v1 | `current` | Проверить локальный сдвиг перед FIR на записях и контролях |
-| Bounded Evidence Compute v1 | `next` | Кэш проверен изолированно, нужна квалификация на новом корпусе |
-| Modern Remote Diarization v1 | `later` | Сравнить голоса на одинаковом тексте, включая редких участников |
+| Adaptive Reference Alignment v1 | `done` | DO_NOT_PROMOTE: 0 дБ на dev и hard_test |
+| Bounded Evidence Compute v1 | `current` | Кэш проверен изолированно, нужна квалификация на новом корпусе |
+| Modern Remote Diarization v1 | `next` | Сравнить голоса на одинаковом тексте, включая редких участников |
 | Local ASR Engine Comparison v1 | `later` | Сопоставить точность и стоимость на одинаковом входе |
 | Human-reviewed lexical seed v1 | `blocked` | На 21 декабря получено 8/28 ответов, требуется ещё 20 |
 | Session-scoped lexical context v1 | `blocked` | Compact per-meeting context waits for direct lexical truth |
@@ -115,8 +115,8 @@ Raw CAF и batch output authoritative. Live Shadow capture-safe, но advisory; 
 ```mermaid
 flowchart TD
     H["Готово: Review-Safe Attributed Handoff"] --> P["Готово: публикация и хранение"]
-    P --> D["Сейчас: задержка remote перед FIR"]
-    D --> C["Квалификация кэша и время до текста"]
+    P --> D["Задержка remote: DO_NOT_PROMOTE"]
+    D --> C["Сейчас: проверка кэша и время до текста"]
     C --> V["Сравнение диаризации"]
     V --> A["Сравнение локальных ASR"]
     L["Отдельно: ручная разметка слов"] -.->|оценка точности| A
@@ -258,21 +258,19 @@ frozen eligibility, области решения, provenance, bounded cancellat
 [Archive Publication Compatibility v1](../project/2026-12-21-archive-compatibility.md):
 19 прежних публикаций воспроизведены, одна с изменениями review отклонена.
 
-### 40. Adaptive Reference Alignment v1: `current`
-При сдвиге с 85,5 до 89,8 мс локальная корреляция выросла с 0,170 до 0,701.
-Проверить изменение задержки во времени на закреплённых декабрьских примерах, чистых локальных
-контролях и контролируемом double-talk. Не считать корреляцию доказательством отсутствия Me.
-Условия продвижения задать до проверки отложенного набора. До этого сохранить прежний fallback.
-Приоритет после выравнивания: полнота Me от первичного ASR до публикации, защита начала
-ответа и условий, разделение склеенных ролей, пропуски предупреждений об обрывах.
+### 40. Adaptive Reference Alignment v1: `done`
+[DO_NOT_PROMOTE](../research/2026-12-21-adaptive-reference-alignment-v1.md): на 11 записях
+поправка не изменила ни одного входа ASR. Медианная задержка остаётся в основном пути.
+Тихий remote и небольшой запас перед началом FIR требуют отдельных проверок.
 
-### 41. Bounded Evidence Compute v1: `next`
+### 41. Bounded Evidence Compute v1: `current`
 Новый воспроизводимый корпус обязателен: нет raw для 11/12 прежних примеров Echo.
+Проверять время токенов, начало ответа, отрицания и продолжение при смене роли до и после reuse.
 Разделить ожидание очереди, запуски модели и время до первого атрибутированного текста.
 Повторный PCM даёт возможность reuse, но не доказывает ускорение. Не увеличивать лимит потоков.
 [Кэш](../testing/2026-10-05-review-accounting-and-cache.md) остаётся экспериментальным.
 
-### 42. Modern Remote Diarization v1: `later`
+### 42. Modern Remote Diarization v1: `next`
 Сравнить Coverage v3 с локальной альтернативой на одинаковых словах и размеченных голосах.
 Измерять DER/JER, ошибки редких голосов, ложные назначения, смешение и стоимость отдельно.
 

@@ -614,9 +614,11 @@ def validate_dependencies(nodes: dict, current_goal_id: str) -> None:
         "publication and storage reliability must remain a completed checkpoint",
     )
     require(
-        nodes["quality-adaptive-reference-alignment-v1"].get("status") == "current"
-        and nodes["quality-bounded-evidence-compute-v1"].get("status") == "next",
-        "check reference alignment before producer requalification",
+        nodes["quality-adaptive-reference-alignment-v1"].get("status") == "done"
+        and "DO_NOT_PROMOTE" in nodes["quality-adaptive-reference-alignment-v1"]["notes"]
+        and nodes["quality-bounded-evidence-compute-v1"].get("status") == "current"
+        and nodes["quality-modern-remote-diarization-v1"].get("status") == "next",
+        "preserve the negative alignment result and qualify compute before diarization",
     )
     require(
         "quality-speaker-bounded-chronology-arbitration-v1"

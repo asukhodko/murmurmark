@@ -317,7 +317,8 @@ The normal pipeline applies this selector to the selected transcript. `status` a
 the profile, disclaimer and fallback reason. Reviewed names remain explicit session-local input;
 speaker-aware memory and notes are optional derivatives outside the critical product route.
 
-The [current goal](docs/project/current-goal.md) is **Adaptive Reference Alignment v1**. The [publication repair](docs/project/2026-12-21-publication-storage.md) retains compatible provisional labels. Use `murmurmark transcript "$SESSION" --historical --cat` for integrity-checked historical output only, never export.
+The [current goal](docs/project/current-goal.md) is **Bounded Evidence Compute v1**. [Adaptive Reference Alignment v1](docs/research/2026-12-21-adaptive-reference-alignment-v1.md) measured 0 dB gain on both controls: `DO_NOT_PROMOTE`. Production keeps the median delay before FIR.
+The [publication repair](docs/project/2026-12-21-publication-storage.md) retains compatible provisional labels. Use `murmurmark transcript "$SESSION" --historical --cat` for integrity-checked historical output only, never export.
 The [archive compatibility check](docs/project/2026-12-21-archive-compatibility.md) can preserve an older publication across supported updates only after exact replay. Changed review inputs or unverified attribution block archival.
 The [October 6 repair](docs/project/2026-10-06-transcript-evidence-repair.md) adds interval checks, cached finalization and shared listening. ASR cache and changes to word selection or strict speaker gates remain unpromoted.
 The [selected-view repair](docs/project/2026-10-06-selected-read-view-repair.md) also adds primary/current/shadow ASR activity observations, not exact decode timings.

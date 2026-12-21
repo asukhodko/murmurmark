@@ -902,24 +902,24 @@ nodes:
     kind: task
     parent: murmurmark-cli
     deps: [product-publication-storage-reliability-v1, quality-pre-asr-target-me-isolation-limit-v1]
-    status: current
+    status: done
     effort: 8
     notes: |
-      Сравнить постоянную и локальную задержку перед FIR на закреплённых декабрьских примерах,
-      тихих отрицательных контролях и раздельных train/dev/hard записях. Измерить остаток
-      remote, сохранение коротких Me и double-talk и стоимость. Корреляция не доказывает
-      отсутствие локальной речи. Нужен независимый контроль перед PROMOTE; иначе точный fallback.
-      Различать ошибочный local_only и потерю слов уже после ASR. Контроли: короткие ответы,
-      начало аргумента, условия и ограничения, смена роли внутри микрофонного фрагмента.
+      DO_NOT_PROMOTE: 0 дБ на dev и hard_test при пороге 1 дБ, 11/11 входов ASR
+      совпали с baseline, затраты на dev +14,46% относительно FIR. Отдельно выявлены
+      ложный local_only при тихом remote и потеря начальных слов после ASR.
+      Контроль: docs/research/2026-12-21-adaptive-reference-alignment-v1.md.
 
   quality-bounded-evidence-compute-v1:
     title: "Bounded Evidence Compute v1"
     kind: task
     parent: murmurmark-cli
     deps: [quality-adaptive-reference-alignment-v1]
-    status: next
+    status: current
     effort: 8
     notes: |
+      Проверить отрицательные длительности токенов на границах чанков до и после переноса
+      времени: сохранность начала ответа, отрицания, условий и продолжения после смены роли.
       Candidate exact-PCM cache проверен на конкуренцию, atomic publication, отмену и invalidation,
       но не подключён к замороженному primary ASR. Raw отсутствует у 11/12 прежних Echo v2.17
       qualification sessions: нужен новый явный корпус, producer requalification и cold/warm
@@ -967,7 +967,7 @@ nodes:
     kind: task
     parent: murmurmark-cli
     deps: [quality-bounded-evidence-compute-v1, quality-remote-speaker-coverage-v3]
-    status: later
+    status: next
     effort: 8
     notes: |
       Сравнить локальную диаризацию с Coverage v3 при одинаковых словах и аудио.
@@ -1053,13 +1053,13 @@ views:
         nodes: [working-capabilities, corpus-regression, quality-transcript-perfection-corpus-v1, quality-residual-transcript-integrity-hardening-v1, quality-remote-speaker-boundary-minority-segmentation-v1, quality-post-segmentation-transcript-rebaseline-v1, quality-capture-continuity-loss-closure-v1, quality-remote-unknown-evidence-recovery-v1, product-speaker-resolved-transcript-terminal-gate-instrument-v1, quality-speaker-bounded-chronology-arbitration-v1, product-one-command-meeting-lifecycle-v1, product-publication-storage-reliability-v1]
       current:
         title: "Единственная исполнимая цель"
-        nodes: [quality-adaptive-reference-alignment-v1]
-      next:
-        title: "Квалификация вычислений"
         nodes: [quality-bounded-evidence-compute-v1]
+      next:
+        title: "Сравнение диаризации"
+        nodes: [quality-modern-remote-diarization-v1]
       later:
-        title: "Голоса и движок ASR"
-        nodes: [quality-modern-remote-diarization-v1, quality-asr-engine-comparison-v1]
+        title: "Движок ASR"
+        nodes: [quality-asr-engine-comparison-v1]
       blocked:
         title: "Зависит от direct truth"
         nodes: [quality-human-reviewed-lexical-seed-v1, quality-session-scoped-lexical-context-v1, product-speaker-resolved-transcript-terminal-gate-v1]
@@ -1142,8 +1142,8 @@ views:
   echo-frontier:
     title: "Пред-ASR отделение Me от remote"
     lanes:
-      current:
-        title: "Проверка задержки без изменения production"
+      alignment-result:
+        title: "Локальная задержка: DO_NOT_PROMOTE"
         nodes: [quality-adaptive-reference-alignment-v1]
       evidence:
         title: "Доказанная база"
@@ -1180,11 +1180,11 @@ views:
         title: "Доказанная speaker evidence"
         nodes: [research-remote-diarization, research-rich-transcript, quality-remote-speaker-diarization-v2]
       current:
-        title: "Локальная задержка"
-        nodes: [quality-adaptive-reference-alignment-v1]
+        title: "Повторное использование распознавания"
+        nodes: [quality-bounded-evidence-compute-v1]
       planned:
-        title: "Стоимость, голоса и точность слов"
-        nodes: [quality-bounded-evidence-compute-v1, quality-modern-remote-diarization-v1, quality-asr-engine-comparison-v1]
+        title: "Голоса и точность слов"
+        nodes: [quality-modern-remote-diarization-v1, quality-asr-engine-comparison-v1]
       unknown:
         title: "Доказанный attribution bound"
         nodes: [quality-capture-continuity-loss-closure-v1, quality-remote-unknown-evidence-recovery-v1]
@@ -1281,8 +1281,8 @@ x:
   exec:
     program:
       nearest_goal: >-
-        Adaptive Reference Alignment v1: проверить на изолированных записях, снижает ли локальная оценка задержки перед FIR остаток remote в mic без потери коротких Me и одновременной речи. Сравнить с фиксированной задержкой и сохранить прежнюю обработку при недостатке доказательств.
-      success_by_next_sync: "Сравнить локальную и постоянную задержку на одинаковых входах. Измерить остаток remote и сохранность коротких Me, отделить потери после ASR."
+        Bounded Evidence Compute v1: квалифицировать повторное использование распознавания на одинаковом PCM, проверить перенос времени и сохранность слов. Измерить время до атрибутированного текста и полного завершения без изменения профиля ресурсов.
+      success_by_next_sync: "Зафиксировать доступный корпус, замерить фактические вызовы модели и воспроизвести потерю начала на некорректных границах токенов."
     defaults:
       status_progress:
         done: 1.0
@@ -1303,13 +1303,13 @@ x:
           sync_note: "Durable capture, one-command lifecycle и batch transcript работают; stronger-audio v0.3 сохраняет canonical evidence и безопасно возобновляется после interruption."
           next_sync_goal: "Сохранять baseline и frozen corpus неизменными."
       current-quality:
-        title: "Adaptive Reference Alignment v1"
-        scope_nodes: [quality-adaptive-reference-alignment-v1]
+        title: "Bounded Evidence Compute v1"
+        scope_nodes: [quality-bounded-evidence-compute-v1]
         kind: main
         mgmt:
           health: yellow
-          sync_note: "Изменение локальной корреляции требует проверки на речи и отрицательных контролях."
-          next_sync_goal: "Измерить сдвиг, остаток remote и сохранность короткой локальной речи на одинаковых входах."
+          sync_note: "Локальная задержка не дала выигрыша. Кэш пока проверен только изолированно."
+          next_sync_goal: "Проверить эквивалентность распознавания и переноса времени на новом корпусе."
       dependent-path:
         title: "Сходимость транскрибации"
         scope_nodes:
@@ -1360,7 +1360,7 @@ x:
         mgmt:
           health: yellow
           sync_note: "Terminal instrument отделяет независимые blockers; word-level localization сократил chronology-ось до 37.14s без transcript mutation."
-          next_sync_goal: "Проверить локальную задержку до квалификации ASR-кэша; отдельно остаются 20 ответов для lexical seed."
+          next_sync_goal: "Сравнить локальную диаризацию после квалификации ASR-кэша; для lexical seed остаются 20 ответов."
     edges:
       - from: working-now
         to: current-quality

@@ -44,7 +44,7 @@ Notes and work proposals remain optional.
 Completed repair: **Review-Safe Attributed Handoff v1** preserves compatible attribution through
 Me review, separates decision provenance/scope, bounds cancellation and reconciles queue snapshots.
 [Publication and storage](2026-12-21-publication-storage.md) now preserve compatible labels and
-separate startup from routine archival. After [local alignment](current-goal.md), **Bounded Evidence Compute v1**
+separate startup from routine archival. [Bounded Evidence Compute v1](current-goal.md)
 must qualify producer changes before enabling
 exact-PCM decode reuse. Its helper is tested but production ASR is unchanged; historical Echo
 corpus inputs are incomplete, so a new explicit qualification is required. See the
@@ -527,11 +527,11 @@ is selected only while every source/output hash and the qualified algorithm hash
 
 The [archive compatibility check](2026-12-21-archive-compatibility.md) verified 19 unchanged
 publications and rejected one with changed review inputs. It does not certify attribution.
-After alignment, audit lost words between raw ASR and publication separately from acoustic
+Audit lost words between raw ASR and publication separately from acoustic
 loss. Protect short answers, conditions and changes of speaker. Coverage is not minority recall.
 
-[Adaptive Reference Alignment v1](current-goal.md) compares local delay tracking with fixed delay
-before FIR. Protect local speech and double-talk; fall back on ambiguous evidence.
+[Adaptive Reference Alignment v1](../research/2026-12-21-adaptive-reference-alignment-v1.md)
+measured 0 dB gain on dev and hard_test. Keep the fixed median before FIR.
 
 The earlier frozen result was `TERMINAL_GATE_INSTRUMENT_READY` and product `NOT_READY`:
 publication and review burden passed on that set only. Five dimensions remained bounded and
@@ -558,9 +558,8 @@ Local mic multi-speaker остаётся условной веткой и отк
 4. **Word-Level Chronology Localization v1** is complete with a bound; 9/14 residual rows closed and 5 remain.
 5. **Review-Safe Attributed Handoff v1** is complete; compatible labels and honest review scope survive bounded follow-up.
 6. **Publication & Storage Reliability v1** is complete. Current and historical reads remain distinct.
-7. **Adaptive Reference Alignment v1** is current. Test a tracked local lag against the fixed delay,
-   including real short local answers, double-talk and negative controls. Preserve the baseline on uncertainty.
-8. **Bounded Evidence Compute v1** requires explicit producer requalification. Measure queue wait,
+7. **Adaptive Reference Alignment v1** closed with `DO_NOT_PROMOTE`. All 11 ASR inputs were unchanged.
+8. **Bounded Evidence Compute v1** is current. Verify token spans and word preservation. Measure queue wait,
    actual decodes and time to the first attributed text separately at the same resource limits.
 9. **Modern Remote Diarization v1** compares overlap, cluster purity, minority recall and false assignments.
 10. **Local ASR Engine Comparison v1** compares word accuracy and timing on identical inputs. Without
