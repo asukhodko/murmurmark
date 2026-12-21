@@ -616,9 +616,11 @@ def validate_dependencies(nodes: dict, current_goal_id: str) -> None:
     require(
         nodes["quality-adaptive-reference-alignment-v1"].get("status") == "done"
         and "DO_NOT_PROMOTE" in nodes["quality-adaptive-reference-alignment-v1"]["notes"]
-        and nodes["quality-bounded-evidence-compute-v1"].get("status") == "current"
-        and nodes["quality-modern-remote-diarization-v1"].get("status") == "next",
-        "preserve the negative alignment result and qualify compute before diarization",
+        and nodes["quality-bounded-evidence-compute-v1"].get("status") == "done"
+        and "DO_NOT_PROMOTE" in nodes["quality-bounded-evidence-compute-v1"]["notes"]
+        and nodes["quality-modern-remote-diarization-v1"].get("status") == "current"
+        and nodes["quality-asr-engine-comparison-v1"].get("status") == "next",
+        "preserve both negative decisions and compare diarization before ASR engines",
     )
     require(
         "quality-speaker-bounded-chronology-arbitration-v1"

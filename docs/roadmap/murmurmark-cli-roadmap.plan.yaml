@@ -915,15 +915,15 @@ nodes:
     kind: task
     parent: murmurmark-cli
     deps: [quality-adaptive-reference-alignment-v1]
-    status: current
+    status: done
     effort: 8
     notes: |
-      Проверить отрицательные длительности токенов на границах чанков до и после переноса
-      времени: сохранность начала ответа, отрицания, условий и продолжения после смены роли.
-      Candidate exact-PCM cache проверен на конкуренцию, atomic publication, отмену и invalidation,
-      но не подключён к замороженному primary ASR. Raw отсутствует у 11/12 прежних Echo v2.17
-      qualification sessions: нужен новый явный корпус, producer requalification и cold/warm
-      benchmark без изменения resource policy. Простая замена policy SHA недопустима.
+      DO_NOT_PROMOTE для producer. На изолированных копиях A/B и независимой C проверены
+      перенос времени и стоимость повторного ASR. При разбиении сохранены 40 начал,
+      из восьми не найденных рядом три дошли до текста на A/B. Ускорение всего пути
+      до атрибутированного текста не доказано. Штатный producer и политика Echo сохранены.
+      Встреча сообщает о первой проверенной атрибуции отдельно от review и экспорта.
+      Результаты: docs/research/2026-12-21-bounded-evidence-compute-v1.md.
       Checkpoint 2026-10-01: provisional per-turn warnings, parent/unknown timing fallback,
       exact-silence sound-onset lower bound, micro-ASR context ownership review и remote text
       review реализованы отдельно от producer. Upstream word alignment до overlaps/Me repair,
@@ -967,7 +967,7 @@ nodes:
     kind: task
     parent: murmurmark-cli
     deps: [quality-bounded-evidence-compute-v1, quality-remote-speaker-coverage-v3]
-    status: next
+    status: current
     effort: 8
     notes: |
       Сравнить локальную диаризацию с Coverage v3 при одинаковых словах и аудио.
@@ -979,7 +979,7 @@ nodes:
     kind: task
     parent: murmurmark-cli
     deps: [quality-modern-remote-diarization-v1]
-    status: later
+    status: next
     effort: 8
     notes: |
       Сравнить whisper.cpp и локальные альтернативы для русского языка при одинаковом
@@ -1053,13 +1053,13 @@ views:
         nodes: [working-capabilities, corpus-regression, quality-transcript-perfection-corpus-v1, quality-residual-transcript-integrity-hardening-v1, quality-remote-speaker-boundary-minority-segmentation-v1, quality-post-segmentation-transcript-rebaseline-v1, quality-capture-continuity-loss-closure-v1, quality-remote-unknown-evidence-recovery-v1, product-speaker-resolved-transcript-terminal-gate-instrument-v1, quality-speaker-bounded-chronology-arbitration-v1, product-one-command-meeting-lifecycle-v1, product-publication-storage-reliability-v1]
       current:
         title: "Единственная исполнимая цель"
-        nodes: [quality-bounded-evidence-compute-v1]
-      next:
-        title: "Сравнение диаризации"
         nodes: [quality-modern-remote-diarization-v1]
-      later:
+      next:
         title: "Движок ASR"
         nodes: [quality-asr-engine-comparison-v1]
+      compute-result:
+        title: "Кэш ASR: DO_NOT_PROMOTE"
+        nodes: [quality-bounded-evidence-compute-v1]
       blocked:
         title: "Зависит от direct truth"
         nodes: [quality-human-reviewed-lexical-seed-v1, quality-session-scoped-lexical-context-v1, product-speaker-resolved-transcript-terminal-gate-v1]
@@ -1179,12 +1179,15 @@ views:
       baseline:
         title: "Доказанная speaker evidence"
         nodes: [research-remote-diarization, research-rich-transcript, quality-remote-speaker-diarization-v2]
-      current:
-        title: "Повторное использование распознавания"
+      compute-result:
+        title: "Проверка повторного распознавания"
         nodes: [quality-bounded-evidence-compute-v1]
+      current:
+        title: "Разделение голосов"
+        nodes: [quality-modern-remote-diarization-v1]
       planned:
-        title: "Голоса и точность слов"
-        nodes: [quality-modern-remote-diarization-v1, quality-asr-engine-comparison-v1]
+        title: "Точность слов"
+        nodes: [quality-asr-engine-comparison-v1]
       unknown:
         title: "Доказанный attribution bound"
         nodes: [quality-capture-continuity-loss-closure-v1, quality-remote-unknown-evidence-recovery-v1]
@@ -1281,8 +1284,8 @@ x:
   exec:
     program:
       nearest_goal: >-
-        Bounded Evidence Compute v1: квалифицировать повторное использование распознавания на одинаковом PCM, проверить перенос времени и сохранность слов. Измерить время до атрибутированного текста и полного завершения без изменения профиля ресурсов.
-      success_by_next_sync: "Зафиксировать доступный корпус, замерить фактические вызовы модели и воспроизвести потерю начала на некорректных границах токенов."
+        Modern Remote Diarization v1: сравнить локальную диаризацию с Coverage v3 на одинаковом аудио и тексте. Проверить смешение и дробление голосов, редкие реплики, границы, наложения и ошибочные назначения вместо unknown.
+      success_by_next_sync: "Проверить эталоны по голосам, разделить разработку и контроль, измерить ошибки Coverage v3."
     defaults:
       status_progress:
         done: 1.0
@@ -1303,13 +1306,13 @@ x:
           sync_note: "Durable capture, one-command lifecycle и batch transcript работают; stronger-audio v0.3 сохраняет canonical evidence и безопасно возобновляется после interruption."
           next_sync_goal: "Сохранять baseline и frozen corpus неизменными."
       current-quality:
-        title: "Bounded Evidence Compute v1"
-        scope_nodes: [quality-bounded-evidence-compute-v1]
+        title: "Modern Remote Diarization v1"
+        scope_nodes: [quality-modern-remote-diarization-v1]
         kind: main
         mgmt:
           health: yellow
-          sync_note: "Локальная задержка не дала выигрыша. Кэш пока проверен только изолированно."
-          next_sync_goal: "Проверить эквивалентность распознавания и переноса времени на новом корпусе."
+          sync_note: "Штатные ASR и Coverage v3 сохранены. Доля слов с меткой не измеряет смешение голосов."
+          next_sync_goal: "Сравнить голоса на независимой разметке без изменения текста."
       dependent-path:
         title: "Сходимость транскрибации"
         scope_nodes:
@@ -1360,7 +1363,7 @@ x:
         mgmt:
           health: yellow
           sync_note: "Terminal instrument отделяет независимые blockers; word-level localization сократил chronology-ось до 37.14s без transcript mutation."
-          next_sync_goal: "Сравнить локальную диаризацию после квалификации ASR-кэша; для lexical seed остаются 20 ответов."
+          next_sync_goal: "После диаризации сравнить локальные движки ASR; для lexical seed остаются 20 ответов."
     edges:
       - from: working-now
         to: current-quality

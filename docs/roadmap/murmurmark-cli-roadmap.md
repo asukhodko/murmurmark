@@ -103,9 +103,9 @@ Raw CAF и batch output authoritative. Live Shadow capture-safe, но advisory; 
 | Review-Safe Attributed Handoff v1 | `done` | Review compatibility, scope/provenance, deadlines and coherent queue; three cached replays |
 | Publication & Storage Reliability v1 | `done` | 3167/3167 и 4294/4295 меток сохранены; 8 исторических версий; очередь 1+21 |
 | Adaptive Reference Alignment v1 | `done` | DO_NOT_PROMOTE: 0 дБ на dev и hard_test |
-| Bounded Evidence Compute v1 | `current` | Кэш проверен изолированно, нужна квалификация на новом корпусе |
-| Modern Remote Diarization v1 | `next` | Сравнить голоса на одинаковом тексте, включая редких участников |
-| Local ASR Engine Comparison v1 | `later` | Сопоставить точность и стоимость на одинаковом входе |
+| Bounded Evidence Compute v1 | `done` | DO_NOT_PROMOTE: замеры фрагментов не доказывают ускорение встречи |
+| Modern Remote Diarization v1 | `current` | Сравнить голоса на одинаковом тексте, включая редких участников |
+| Local ASR Engine Comparison v1 | `next` | Сопоставить точность и стоимость на одинаковом входе |
 | Human-reviewed lexical seed v1 | `blocked` | На 21 декабря получено 8/28 ответов, требуется ещё 20 |
 | Session-scoped lexical context v1 | `blocked` | Compact per-meeting context waits for direct lexical truth |
 | Speaker-resolved transcript terminal gate v1 | `blocked` | Final product pass waits for instrument and lexical context |
@@ -263,18 +263,17 @@ frozen eligibility, области решения, provenance, bounded cancellat
 поправка не изменила ни одного входа ASR. Медианная задержка остаётся в основном пути.
 Тихий remote и небольшой запас перед началом FIR требуют отдельных проверок.
 
-### 41. Bounded Evidence Compute v1: `current`
-Новый воспроизводимый корпус обязателен: нет raw для 11/12 прежних примеров Echo.
-Проверять время токенов, начало ответа, отрицания и продолжение при смене роли до и после reuse.
-Разделить ожидание очереди, запуски модели и время до первого атрибутированного текста.
-Повторный PCM даёт возможность reuse, но не доказывает ускорение. Не увеличивать лимит потоков.
-[Кэш](../testing/2026-10-05-review-accounting-and-cache.md) остаётся экспериментальным.
+### 41. Bounded Evidence Compute v1: `done`
+[DO_NOT_PROMOTE](../research/2026-12-21-bounded-evidence-compute-v1.md) для producer.
+Повторные декодирования удалось сократить на фиксированных парах. В полном процессе
+остаются затраты на подготовку и проверку голосов. Встреча сообщает о первой доступной
+атрибуции отдельно от результата review. Штатный ASR не изменён.
 
-### 42. Modern Remote Diarization v1: `next`
+### 42. Modern Remote Diarization v1: `current`
 Сравнить Coverage v3 с локальной альтернативой на одинаковых словах и размеченных голосах.
 Измерять DER/JER, ошибки редких голосов, ложные назначения, смешение и стоимость отдельно.
 
-### 43. Local ASR Engine Comparison v1: `later`
+### 43. Local ASR Engine Comparison v1: `next`
 Сравнить whisper.cpp с локальными альтернативами для русского языка. Измерять WER/CER,
 границы, атрибуцию, стоимость и время до текста на одинаковом оборудовании и входе.
 Без достаточного эталона не делать выводов о превосходстве модели.
