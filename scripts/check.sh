@@ -116,6 +116,7 @@ git ls-files -co --exclude-standard -z -- '*.swift' | xargs -0 swiftlint lint --
 "$python_bin" scripts/check-bounded-asr-parallelism.py
 "$python_bin" scripts/check-transcribe-progress.py
 "$python_bin" scripts/check-micro-asr-cache.py
+"$python_bin" scripts/check-bounded-evidence-compute.py
 "$python_bin" scripts/check-transcript-overlaps.py
 "$python_bin" scripts/check-resource-policy.py
 "$python_bin" scripts/check-processing-lease.py
@@ -144,6 +145,7 @@ git ls-files -co --exclude-standard -z -- '*.swift' | xargs -0 swiftlint lint --
 "$python_bin" scripts/check-transcript-read-view.py
 "$python_bin" scripts/check-transcribe-observation.py
 "$python_bin" scripts/check-review-publication.py
+"$python_bin" scripts/check-suggested-review-preview.py
 "$python_bin" scripts/check-review-queue-snapshot.py
 "$python_bin" scripts/check-review-listening-contexts.py
 "$python_bin" scripts/check-release-quality.py
