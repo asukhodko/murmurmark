@@ -305,6 +305,8 @@ def suggested_review_report(session: Path) -> dict[str, Any] | None:
 
 
 def suggested_review_metrics(session: Path) -> dict[str, Any]:
+    from review_audio_evidence import read_queue_snapshot
+
     report = suggested_review_report(session)
     if not isinstance(report, dict):
         return {}
@@ -334,6 +336,10 @@ def suggested_review_metrics(session: Path) -> dict[str, Any]:
     auto_seconds = safe_float(closed.get("seconds")) or 0.0
     remaining_rows = safe_int(remaining.get("rows")) or 0
     remaining_seconds = safe_float(remaining.get("seconds")) or 0.0
+    before = closure.get("before") or {}
+    if report.get("dry_run") is True and before:
+        remaining_rows = safe_int(before.get("manual_rows")) or 0
+        remaining_seconds = safe_float(before.get("manual_seconds")) or 0.0
     progress = read_json(
         session / "derived/readiness/review-plan/review_decisions_progress.json"
     )
@@ -348,6 +354,10 @@ def suggested_review_metrics(session: Path) -> dict[str, Any]:
         current_seconds = safe_float(progress_summary.get("remaining_seconds"))
         if current_seconds is not None:
             remaining_seconds = current_seconds
+    snapshot = read_queue_snapshot(session)
+    if snapshot is not None:
+        remaining_rows = snapshot["unresolved_rows"]
+        remaining_seconds = snapshot["interval_sum_seconds"]
     report_summary = report.get("summary") if isinstance(report.get("summary"), dict) else {}
     report_total = safe_int(report_summary.get("total_rows"))
     progress_total = safe_int(progress_summary.get("total"))
@@ -365,7 +375,7 @@ def suggested_review_metrics(session: Path) -> dict[str, Any]:
             "suggested_closure_auto_drop_rows": 0,
             "suggested_closure_auto_drop_seconds": 0.0,
             "suggested_closure_manual_remaining_rows": remaining_rows,
-            "suggested_closure_manual_remaining_seconds": round(remaining_seconds, 3),
+            "suggested_closure_manual_remaining_seconds": round(remaining_seconds, 3) if remaining_seconds is not None else None,
         }
     return {
         "suggested_closure_report_dry_run": report.get("dry_run"),
@@ -384,7 +394,7 @@ def suggested_review_metrics(session: Path) -> dict[str, Any]:
         "suggested_closure_auto_drop_rows": decision_count("drop_me"),
         "suggested_closure_auto_drop_seconds": round(decision_seconds("drop_me"), 3),
         "suggested_closure_manual_remaining_rows": remaining_rows,
-        "suggested_closure_manual_remaining_seconds": round(remaining_seconds, 3),
+        "suggested_closure_manual_remaining_seconds": round(remaining_seconds, 3) if remaining_seconds is not None else None,
     }
 
 
@@ -392,7 +402,7 @@ def merged_metrics(readiness: dict[str, Any] | None, session: Path) -> dict[str,
     raw = readiness.get("metrics") if isinstance(readiness, dict) and isinstance(readiness.get("metrics"), dict) else {}
     metrics = dict(raw)
     for key, value in suggested_review_metrics(session).items():
-        if value is not None:
+        if value is not None or key == "suggested_closure_manual_remaining_seconds":
             metrics[key] = value
     return metrics
 
@@ -851,15 +861,30 @@ def build_review_plan(session: Path, readiness: dict[str, Any] | None, outcome: 
         suggested_report_exists = suggested_report is not None
         suggested_pending_apply = bool(suggested_report.get("dry_run")) if isinstance(suggested_report, dict) else False
         if suggested_pending_apply and (suggested_auto_rows > 0 or suggested_auto_seconds > 0):
+            remaining_rows = safe_int(metrics.get("suggested_closure_manual_remaining_rows"))
+            projected_seconds = (round(max(0.0, suggested_remaining_seconds - suggested_auto_seconds), 3)
+                                 if suggested_remaining_seconds is not None else None)
             lanes.append(
                 {
                     "id": "suggested_review_apply",
                     "status": "open",
                     "severity": "review",
-                    "estimated_seconds": suggested_remaining_seconds,
+                    "estimated_seconds": suggested_auto_seconds,
+                    "duration_measure": "sum_of_question_intervals",
+                    "is_manual_work_estimate": False,
+                    "auto_close_rows": suggested_auto_rows,
                     "auto_close_seconds": suggested_auto_seconds,
+                    "current_queue_rows": remaining_rows,
+                    "current_queue_seconds": suggested_remaining_seconds,
+                    "projected_remaining_rows": max(0, remaining_rows - suggested_auto_rows) if remaining_rows is not None else None,
+                    "projected_remaining_seconds": projected_seconds,
+                    "decisions_applied": False,
                     "recommended_command": f"murmurmark review suggested apply {session_arg}",
-                    "reason": "safe suggested review decisions can reduce the manual queue",
+                    "reason": (
+                        f"preview only: {suggested_auto_rows} questions / {suggested_auto_seconds:.2f}s of intervals "
+                        f"can be closed; projected remainder {projected_seconds}s; "
+                        "no decisions applied and no quality-gate approval"
+                    ),
                 }
             )
         elif suggested_report_exists and (suggested_remaining_seconds or 0.0) > 0:
@@ -871,7 +896,9 @@ def build_review_plan(session: Path, readiness: dict[str, Any] | None, outcome: 
                     "estimated_seconds": suggested_remaining_seconds,
                     "auto_close_seconds": 0.0,
                     "recommended_command": f"murmurmark review progress --session {session_arg}",
-                    "reason": "safe suggested rows were already applied; inspect the remaining manual tail",
+                    "reason": ("preview contains no safe automatic closure; inspect the remaining manual queue"
+                               if suggested_pending_apply else
+                               "suggested apply report is available; inspect the remaining manual queue"),
                 }
             )
         elif outcome == "review_first" and not suggested_report_exists:
@@ -1198,7 +1225,7 @@ def markdown(outcome_payload: dict[str, Any], review_plan: dict[str, Any]) -> st
         for lane in lanes:
             lines.append(
                 f"- `{lane.get('id')}`: {lane.get('reason')} "
-                f"({lane.get('estimated_seconds')} sec), `{lane.get('recommended_command')}`"
+                f"({lane.get('estimated_seconds')} sec of question intervals, not work time), `{lane.get('recommended_command')}`"
             )
     else:
         lines.append("- no open lanes")

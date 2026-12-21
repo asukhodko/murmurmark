@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import shlex
 from collections import Counter
@@ -10,10 +11,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from review_audio_evidence import review_targets, suggestion_receipt_current
+from review_audio_evidence import (QUEUE_IMPLEMENTATIONS, dialogue_path, digest, effective_decision, file_identity,
+                                   review_targets, suggestion_receipt_current)
 
 
-SCRIPT_VERSION = "0.6.6"
+SCRIPT_VERSION = "0.6.7"
 REVIEW_STATE_FIELDS = {
     "decision",
     "status",
@@ -106,6 +108,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--require-complete", action="store_true", help="Fail if any workspace answer is still todo.")
     parser.add_argument("--dry-run", action="store_true", help="Validate and print a report without writing --out.")
+    parser.add_argument("--require-preview", action="store_true",
+                        help="Apply only the current fingerprint-bound suggested preview, without rebuilding it.")
     parser.add_argument("--quiet", action="store_true", help="Write outputs and suppress human-readable stdout.")
     return parser.parse_args()
 
@@ -119,8 +123,20 @@ def read_json(path: Path) -> dict[str, Any]:
 
 
 def write_json(path: Path, payload: dict[str, Any]) -> None:
+    write_text_atomic(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+
+
+def write_text_atomic(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        with temp.open("w", encoding="utf-8") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def display_path(path: Path) -> str:
@@ -155,10 +171,40 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
 
 
 def write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as file:
-        for row in rows:
-            file.write(json.dumps(row, ensure_ascii=False) + "\n")
+    write_text_atomic(path, "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
+
+
+def preview_binding(workspace_path: Path, template: Path, out: Path,
+                    workspace: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
+    paths = {workspace_path.resolve(), template.resolve(), out.resolve(), Path(__file__).resolve(),
+             Path(__file__).with_name("build-review-workspace.py").resolve(),
+             Path(__file__).with_name("build-review-lane-pack.py").resolve(), *QUEUE_IMPLEMENTATIONS}
+    paths.update(path.resolve() for row in rows if (path := dialogue_path(row)) is not None)
+    for lane in workspace_lane_inputs(workspace, "suggested"):
+        if lane.get("error"):
+            raise ValueError("incomplete suggested workspace")
+        paths.update((lane["manifest"].resolve(), lane["answer_sheet"].resolve()))
+        for item in manifest_items(read_json(lane["manifest"])):
+            receipt = item.get("suggestion_receipt") or {}
+            dependencies = list(receipt.get("files") or [])
+            evidence = list((item.get("stronger_audio_judge") or {}).get("matches") or [])
+            evidence += list((item.get("target_me") or {}).get("matches") or [])
+            for match in evidence:
+                dependencies.extend(match.get("evidence_files") or [])
+                dependencies.extend(match.get("classification_inputs") or [])
+            paths.update(Path(value["path"]).expanduser().resolve() for value in dependencies if value.get("path"))
+    files = [file_identity(path) for path in sorted(paths)]
+    return {"schema": "murmurmark.suggested_review_preview/v1", "files": files, "sha256": digest(files)}
+
+
+def preview_current(report_path: Path, binding: dict[str, Any]) -> bool:
+    try:
+        report = read_json(report_path)
+        return (report.get("schema") == SCHEMA and report.get("dry_run") is True
+                and report.get("answers_source") == "suggested" and not report.get("errors")
+                and report.get("preview_binding") == binding)
+    except (OSError, ValueError):
+        return False
 
 
 def normalize_text(value: Any) -> str:
@@ -552,8 +598,8 @@ def is_reviewed(row: dict[str, Any]) -> bool:
     return str(row.get("decision") or "todo") not in {"", "todo"}
 
 
-def reviewed_transition(before: dict[str, Any], after: dict[str, Any]) -> bool:
-    return not is_reviewed(before) and is_reviewed(after)
+def is_resolved(row: dict[str, Any]) -> bool:
+    return effective_decision(row) in {"keep_me", "drop_me", "drop_remote", "skip"}
 
 
 def decision_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
@@ -649,14 +695,14 @@ def suggested_closure_summary(
     answers_source: str,
     lane_reports: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    before_remaining = [row for row in before_rows if not is_reviewed(row)]
-    after_remaining = [row for row in after_rows if not is_reviewed(row)]
+    before_remaining = [row for row in before_rows if not is_resolved(row)]
+    after_remaining = [row for row in after_rows if not is_resolved(row)]
     before_by_key = {review_row_key(row): row for row in before_rows}
     closed_rows = [
         after
         for after in after_rows
         if (before := before_by_key.get(review_row_key(after))) is not None
-        and reviewed_transition(before, after)
+        and not is_resolved(before) and is_resolved(after)
     ]
     suggested_closed = [
         row for row in closed_rows if str(row.get("review_source") or "") == "workspace_suggested_answer_sheet"
@@ -997,6 +1043,16 @@ def main() -> int:
         print("error: metadata-only listening index has no answer sheets; build a full review workspace first", file=sys.stderr)
         return 2
     rows = merge_existing(read_jsonl(template), read_jsonl(out))
+    binding = None
+    if args.answers_source == "suggested":
+        try:
+            binding = preview_binding(workspace_path, template, out, workspace, rows)
+        except (OSError, ValueError):
+            pass  # Lane validation below reports incomplete workspace inputs.
+    if args.require_preview and (args.dry_run or binding is None or not preview_current(args.report, binding)):
+        print("error: suggested preview is missing or stale; rebuild preview before apply; no decisions written",
+              file=sys.stderr)
+        return 2
     before_rows = [dict(row) for row in rows]
     lookup = row_lookup(rows)
     now = datetime.now(timezone.utc).isoformat()
@@ -1032,6 +1088,8 @@ def main() -> int:
         "partial_apply_allowed": args.allow_partial,
         "decisions": dict(sorted(decision_counts.items())),
         "suggested_conflict_downgraded_count": len(suggested_conflict_downgrades),
+        "is_manual_work_estimate": False,
+        "duration_measure": "sum_of_question_intervals",
     }
     suggested_closure = suggested_closure_summary(before_rows, rows, args.answers_source, lane_reports)
     errors = rejected + ([{"reason": "workspace_answers_incomplete", "todo_count": workspace_todo_count}] if complete_error else [])
@@ -1054,6 +1112,8 @@ def main() -> int:
         "lanes": lane_reports,
         "suggested_conflict_downgrades": suggested_conflict_downgrades,
         "errors": errors,
+        "preview_binding": binding if args.dry_run else None,
+        "applied_preview_sha256": binding["sha256"] if args.require_preview and binding else None,
     }
     report.update(
         workspace_apply_handoff(
@@ -1069,10 +1129,30 @@ def main() -> int:
     )
 
     can_write_incomplete_manual = args.answers_source == "review"
-    if not args.dry_run and not rejected and not complete_error and (
+    decisions_written = not args.dry_run and not rejected and not complete_error and (
         not remaining_rows or can_write_partial or can_write_incomplete_manual
-    ):
+    )
+    if args.require_preview:
+        try:
+            still_current = binding == preview_binding(workspace_path, template, out, workspace, before_rows)
+        except (OSError, ValueError):
+            still_current = False
+        if not still_current:
+            print("error: suggested preview inputs changed during validation; no decisions written", file=sys.stderr)
+            return 2
+    if decisions_written:
         write_jsonl(out, rows)
+    report["decisions_written"] = decisions_written
+    report["summary"]["processed_count"] = report["summary"]["applied_count"]
+    changed_decisions = sum(
+        is_reviewed(after) and any(before.get(field) != after.get(field) for field in ("decision", "status", "review_source"))
+        for before, after in zip(before_rows, rows)
+    )
+    report["summary"]["applied_count"] = changed_decisions if decisions_written else 0
+    report["summary"]["projected_newly_closed_rows"] = suggested_closure["closed_by_suggestions"]["rows"]
+    report["summary"]["written_newly_closed_rows"] = (
+        suggested_closure["closed_by_suggestions"]["rows"] if decisions_written else 0
+    )
     write_json(report_path, report)
 
     if not args.quiet:

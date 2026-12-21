@@ -1027,11 +1027,12 @@ def main() -> None:
                             "refresh_after_review", "finish"):
             followup_session = write_session(root, f"budget-{slow_action}")
             started = time.monotonic()
+            budget = "18" if slow_action in {"review_suggested_preview", "review_suggested_apply", "refresh_after_review", "finish"} else "1.5"
             run = run_supervisor(root, followup_session, fake, "ready",
-                                 "--max-enrichment-budget-sec", "1.5",
+                                 "--max-enrichment-budget-sec", budget,
                                  env_extra={"FAKE_MEETING_SLOW_ACTION": slow_action})
             assert run.returncode == 0, (run.stdout, run.stderr)
-            assert time.monotonic() - started < 8, slow_action
+            assert time.monotonic() - started < float(budget) + 8, slow_action
             payload = report(followup_session)
             assert payload["actions"][slow_action]["status"] == "deferred_budget_exhausted", payload
             assert payload["actions"]["enrich"]["status"] == "passed"
@@ -1056,7 +1057,7 @@ def main() -> None:
             state["actions"]["process"]["duration_sec"] = 10000
             write_json(state_path, state)
             resumed = run_supervisor(root, followup_session, fake, "ready", "--resume",
-                                     "--max-enrichment-budget-sec", "5")
+                                     "--max-enrichment-budget-sec", "30")
             assert resumed.returncode == 0, (resumed.stdout, resumed.stderr)
             recovered = report(followup_session)
             assert recovered["result"] == "ready", recovered
@@ -1360,6 +1361,28 @@ def main() -> None:
         publication_session = write_session(root, "publication-timeout")
         supervisor = module.MeetingLifecycle(publication_session, fake, 30, None, False, True, 1.0, 0.0)
         supervisor.state = module.new_state(publication_session, None, True, 1.0, 0.0)
+        assert "--prepared-only" in supervisor.command_for("review_suggested_apply")
+        assert "--skip-target-me" in supervisor.command_for("review_suggested_preview")
+        assert "--skip-targeted-judge" in supervisor.command_for("review_suggested_preview")
+        with patch.object(supervisor, "enrichment_budget_remaining_sec", return_value=100.0):
+            assert supervisor.optional_execution_budget_sec("review_suggested_preview") == 70
+            assert supervisor.optional_execution_budget_sec("review_suggested_apply") == 100
+        with patch.object(supervisor, "enrichment_budget_remaining_sec", return_value=10.0):
+            assert supervisor.optional_execution_budget_sec("review_suggested_preview") == 7
+            for action in module.ACTION_ORDER:
+                supervisor.state["actions"][action]["status"] = "passed"
+            supervisor.state["actions"]["review_suggested_preview"]["status"] = "pending"
+            with patch.object(supervisor, "review_is_required", return_value=True):
+                action, reason = supervisor.choose_next_action()
+            assert action == "skip:review_suggested_preview" and "10s minimum" in reason
+            supervisor.skip_action(action.removeprefix("skip:"), reason)
+            assert supervisor.state["actions"]["review_suggested_preview"]["status"] == "deferred_budget_exhausted"
+            assert supervisor.state["actions"]["review_suggested_preview"].get("attempts", 0) == 0
+        with patch.object(module, "read_json", side_effect=lambda path: (
+            {"answers_source": "suggested", "dry_run": True, "suggested_closure": {"closed_by_suggestions": {"rows": 0}}}
+            if path == supervisor.review_apply_report_path() else {"metrics": {"suggested_closure_auto_rows": 10}}
+        )):
+            assert supervisor.safe_suggested_rows() == 0, "fresh zero preview must override stale positive metrics"
         with patch.object(supervisor, "run_command", return_value=(130, False, True)) as command:
             assert supervisor.execute_action("attribute_speakers", "test bounded publication") == "failed_soft"
             assert command.call_args.kwargs["timeout_sec"] == 300.0

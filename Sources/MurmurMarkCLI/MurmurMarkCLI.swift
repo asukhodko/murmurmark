@@ -3558,6 +3558,7 @@ enum ReviewSuggestedCommand {
         let noMaterialize = ArgumentEditing.takeFlag("no-materialize", from: &forwarded)
         let skipTargetedJudge = ArgumentEditing.takeFlag("skip-targeted-judge", from: &forwarded)
         let skipTargetMe = ArgumentEditing.takeFlag("skip-target-me", from: &forwarded)
+        let preparedOnly = ArgumentEditing.takeFlag("prepared-only", from: &forwarded)
         let explicitSession = ReviewSessionLocalPlan.takeSessionOption(from: &forwarded, sessionsRoot: sessionsRoot)
         let target: String
         if let first = forwarded.first, !first.hasPrefix("-") {
@@ -3569,7 +3570,7 @@ enum ReviewSuggestedCommand {
         guard forwarded.isEmpty else {
             throw CLIError(
                 "review suggested accepts only preview|apply, SESSION|latest, --session, "
-                + "--no-materialize, --skip-targeted-judge and --skip-target-me"
+                + "--no-materialize, --skip-targeted-judge, --skip-target-me and --prepared-only"
             )
         }
         let session: URL
@@ -3578,24 +3579,31 @@ enum ReviewSuggestedCommand {
         } else {
             session = try SessionResolver.resolve(target, sessionsRoot: sessionsRoot)
         }
-        try ReviewSessionLocalPlan.prepareIfNeeded(session: session)
-
+        guard !preparedOnly || mode == "apply" else {
+            throw CLIError("--prepared-only requires review suggested apply")
+        }
         let python = try PythonRuntime.resolve()
-        try buildReviewWorkspace(session: session, python: python)
-        if !skipTargetedJudge || !skipTargetMe {
-            try refreshTargetedEvidence(
-                session: session,
-                python: python,
-                runStrongerAudioJudge: !skipTargetedJudge,
-                runTargetMe: !skipTargetMe
-            )
+        if !preparedOnly {
+            try ReviewSessionLocalPlan.prepareIfNeeded(session: session)
             try buildReviewWorkspace(session: session, python: python)
+            if !skipTargetedJudge || !skipTargetMe {
+                try refreshTargetedEvidence(
+                    session: session,
+                    python: python,
+                    runStrongerAudioJudge: !skipTargetedJudge,
+                    runTargetMe: !skipTargetMe
+                )
+                try buildReviewWorkspace(session: session, python: python)
+            }
         }
 
         var workspaceApplyArgs = ["--answers-source", "suggested", "--allow-partial", "--quiet"]
         ReviewSessionLocalPlan.addWorkspaceApplyDefaults(for: session, to: &workspaceApplyArgs)
         if mode == "preview" {
             workspaceApplyArgs.append("--dry-run")
+        }
+        if preparedOnly {
+            workspaceApplyArgs.append("--require-preview")
         }
         try Tooling.runPathQuiet(python, [try script("apply-review-workspace-decisions.py").path] + workspaceApplyArgs)
         var progressArgs: [String] = []
@@ -3637,6 +3645,10 @@ enum ReviewSuggestedCommand {
             throw CLIError("suggested review apply did not pass; inspect \(PathDisplay.display(ReviewPaths.applyReport(from: batchArgs)))")
         }
 
+        if preparedOnly {
+            print("suggested_fixed_point: deferred_to_next_preview")
+            return
+        }
         let convergence = try convergeSuggestedReview(
             session: session,
             python: python,
@@ -3661,6 +3673,7 @@ enum ReviewSuggestedCommand {
         usage: murmurmark review suggested [preview|apply] [SESSION|latest]
                                          [--session SESSION] [--no-materialize]
                                          [--skip-targeted-judge] [--skip-target-me]
+                                         [--prepared-only]
 
         Builds all session-local review lanes, applies generated suggested answers in preview
         mode and shows the exact manual remainder. It refreshes lane suggestions from cached
@@ -3668,6 +3681,8 @@ enum ReviewSuggestedCommand {
         stronger-audio items; set MURMURMARK_TARGETED_JUDGE_COMPUTE=0 to use cache only. `apply`
         writes only reviewed suggested rows, keeps
         dots/todo as manual review, then refreshes reviewed_v1 readiness unless --no-materialize is passed.
+        `apply --prepared-only` requires a current fingerprint-bound preview and never rebuilds
+        audio packs or runs new judges. A stale preview fails without writing decisions.
 
         Common:
           murmurmark review suggested latest

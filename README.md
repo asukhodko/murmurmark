@@ -239,11 +239,12 @@ review decisions and JSON/Markdown provenance. Use
 audio-algorithm debugging. Low-level export and retention commands are documented in the
 [Retention Policy](docs/contracts/retention-policy.md).
 
-Standalone `review suggested` reuses compatible evidence and computes at most four missing lane items;
-`MURMURMARK_TARGETED_JUDGE_COMPUTE=0` makes it cache-only, as the lifecycle already does after its budget.
+Standalone `review suggested` computes at most four missing lane items; `MURMURMARK_TARGETED_JUDGE_COMPUTE=0` makes that judge cache-only.
+Lifecycle preview skips judges and Target-Me inference, then uses budget-reserved `review suggested apply --prepared-only`: stale inputs prevent writes; no clip rebuild or convergence loop. Preview distinguishes projected closure from actual writes.
 Source requirements are per item; suggested apply revalidates text, role, interval, audio and policy.
 Historical rows never count as current coverage. See [review evidence hardening](docs/testing/2026-09-23-review-audio-evidence-hardening.md).
-`meeting` prints the first transcript path before enrichment finishes, without approving guarded export.
+`meeting` prints `transcript_available` for the first batch text and `attributed_transcript_available`
+when a verified reading version has numbered remote turns. Neither signal approves guarded export.
 `transcript --cat` adds the attribution disclaimer; `--path-only` preserves the existing artifact header.
 Review-safe publication retains compatible remote labels after Me-only review without expanding frozen eligibility.
 Text retention is not voice/lexical confirmation. Reports share a fingerprint-bound queue with sum, union and unknown durations; see [repair status](docs/testing/2026-09-30-review-safe-handoff.md).

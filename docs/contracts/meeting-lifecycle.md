@@ -141,8 +141,13 @@ Conditional actions are chosen from structured JSON:
 - successful review materialization rebuilds readiness and review-plan reports before cache-only
   speaker publication. Keep-only profile changes can preserve manifest-bound v1 clusters or v3 word
   turns as provisional evidence; missing or incompatible evidence stays explicitly unavailable;
-- suggested preview is used only for a review gate;
-- suggested apply is used only when `suggested_closure_auto_rows > 0`;
+- suggested preview is used only for a review gate; it skips stronger-judge and Target-Me inference,
+  reuses existing evidence and reserves min(30 seconds, 30% of remaining optional time) for apply;
+  if fewer than ten seconds remain after that reserve, preview is not launched and remains
+  `deferred_budget_exhausted` with resume available, rather than a successful review checkpoint;
+- suggested apply is used only when `suggested_closure_auto_rows > 0`; lifecycle passes `--prepared-only`,
+  requiring a current content-bound preview. It never rebuilds audio packs or runs judges again;
+  missing/stale inputs fail before decision writes. One materialization pass is allowed, not convergence;
 - `finish` is used only when the outcome explicitly allows export.
 - `finish` defers audio archival until both successful export and 48 hours after capture end. Compaction is
   fail-open; its `transcript_only` archive may delete raw CAF, but never the exported bundle.
@@ -162,6 +167,11 @@ Review batch reports are atomically checkpointed before/after commands and retai
 session rows if synthesis or report refresh is stopped. Suggested review does not start another
 convergence pass with less than ten seconds remaining. Final cached reconciliation remains independent
 of the exhausted optional window. A failed command with time remaining is still a genuine failure.
+Workspace decisions and apply reports are each atomically replaced. Preview reports explicitly say
+`decisions_written: false`; processed rows and projected closure are not actual applied decisions.
+An interruption between the two files can leave decisions newer than the report. The preview fingerprint
+includes existing decisions, so a retry rejects that stale preview rather than overwriting saved work.
+The reserve is a deadline allocation, not a guarantee that all optional review will finish.
 
 The supervisor snapshots machine-readable artifacts before `process` and both outcome refreshes.
 `process` must either update its report or append explicit `checkpoint_reuse` provenance; a stale
@@ -251,6 +261,19 @@ After validating the authoritative process output, the supervisor prints
 `[meeting] transcript_available: <absolute path>` before running enrichment and suggested review.
 This path is an available intermediate authoritative result, not the final lifecycle outcome or
 guarded-export permission. The terminal report still publishes the final selected read surface.
+
+On the first verified current reading generation containing a numbered remote turn,
+`[meeting] attributed_transcript_available (selected|provisional): <absolute path>`
+identifies that generation. The supervisor checks after process and each successful refresh,
+including the speaker step before optional judges. Aggregate, unknown-only, unavailable and
+stale results do not count. A provisional label is not a verified identity.
+
+`first_attributed_text` is null until observed. The observation records action, generation,
+state, observation time, resume flag and monotonic seconds from supervisor start (`attempt_sec`).
+`after_stop_sec` includes capture finalization on a new recording and is null when first seen
+on resume. Resume preserves the first observation. This is time to verified availability at
+a step boundary, not the file creation time. Later changes can select a different generation;
+read the final transcript through the CLI. This signal never authorizes export.
 
 The final report contains:
 

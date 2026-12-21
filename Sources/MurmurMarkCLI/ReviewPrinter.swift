@@ -635,6 +635,8 @@ enum ReviewPrinter {
         print("  rejected: \(int(summary["rejected_count"]) ?? 0)")
         print("  answers_source: \(string(payload["answers_source"]) ?? "review")")
         print("  dry_run: \(bool(payload["dry_run"]) ?? false)")
+        print("  decisions_written: \(bool(payload["decisions_written"]) ?? false)")
+        print("  written_newly_closed_rows: \(int(summary["written_newly_closed_rows"]) ?? 0)")
         print("  ready_for_apply: \(bool(summary["ready_for_batch_apply"]) ?? false)")
         if bool(summary["partial_apply_allowed"]) == true {
             print("  ready_for_partial_apply: \(bool(summary["ready_for_partial_apply"]) ?? false)")
@@ -694,10 +696,14 @@ enum ReviewPrinter {
         let remainingRows = int(remaining["rows"]) ?? 0
         let beforeRows = int(before["manual_rows"]) ?? 0
         let afterRows = int(after["manual_rows"]) ?? remainingRows
+        let projected = (bool(payload["dry_run"]) ?? false) || !(bool(payload["decisions_written"]) ?? false)
         print("  suggested_closure:")
+        print("    accounting: \(projected ? "preview_only_no_decisions_written" : "decisions_written_profile_gates_separate")")
+        print("    seconds: sum_of_question_intervals_not_manual_work_time")
         print("    status: \(string(closure["status"]) ?? "unknown")")
         print(String(format: "    before_manual: %d rows / %.2fs", beforeRows, double(before["manual_seconds"]) ?? 0.0))
-        print(String(format: "    after_manual: %d rows / %.2fs", afterRows, double(after["manual_seconds"]) ?? 0.0))
+        print(String(format: "    %@: %d rows / %.2fs", projected ? "projected_after_manual" : "after_manual",
+                     afterRows, double(after["manual_seconds"]) ?? 0.0))
         if let beforeState = string(projection["before_state"]),
            let afterState = string(projection["after_state"]) {
             let effect = string(projection["effect"]) ?? "unknown"
@@ -716,7 +722,8 @@ enum ReviewPrinter {
         }
         print(String(format: "    generated: %d rows; actionable=%d needs_review=%d", generatedRows, actionableRows, reviewRows))
         print(String(format: "    auto_closable: %d rows / %.2fs", closedRows, double(closed["seconds"]) ?? 0.0))
-        print(String(format: "    manual_remaining: %d rows / %.2fs", remainingRows, double(remaining["seconds"]) ?? 0.0))
+        print(String(format: "    %@: %d rows / %.2fs", projected ? "projected_manual_remaining" : "manual_remaining",
+                     remainingRows, double(remaining["seconds"]) ?? 0.0))
         printClosureBuckets("    auto_by_decision", closed["by_decision"])
         printClosureBuckets("    manual_by_lane", remaining["by_lane"])
         if closedRows == 0 && remainingRows > 0 {

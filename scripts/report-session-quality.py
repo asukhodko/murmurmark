@@ -1599,6 +1599,7 @@ def review_decision_metrics(review_report: dict[str, Any] | None) -> dict[str, A
 def suggested_closure_metrics(
     workspace_apply_report: dict[str, Any] | None,
     review_progress: dict[str, Any] | None = None,
+    queue_snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not isinstance(workspace_apply_report, dict):
         return {}
@@ -1646,6 +1647,9 @@ def suggested_closure_metrics(
 
     manual_remaining_rows = safe_int(remaining.get("rows"))
     manual_remaining_seconds = round_or_none(remaining.get("seconds"))
+    if pending_apply and before:
+        manual_remaining_rows = safe_int(before.get("manual_rows"))
+        manual_remaining_seconds = round_or_none(before.get("manual_seconds"))
     if isinstance(review_progress, dict):
         current_remaining = safe_int(review_progress.get("remaining"))
         if current_remaining is not None:
@@ -1657,6 +1661,9 @@ def suggested_closure_metrics(
                 remaining_minutes = safe_float(review_progress.get("remaining_minutes"))
                 if remaining_minutes is not None:
                     manual_remaining_seconds = round(remaining_minutes * 60.0, 3)
+    if queue_snapshot is not None:
+        manual_remaining_rows = queue_snapshot["unresolved_rows"]
+        manual_remaining_seconds = queue_snapshot["interval_sum_seconds"]
 
     report_total = safe_int(report_summary.get("total_rows"))
     progress_total = safe_int(review_progress.get("total")) if isinstance(review_progress, dict) else None
@@ -3184,7 +3191,7 @@ def collect_session(
     # Review progress is the canonical user-visible queue. Apply it last so a
     # profile-specific audit summary cannot resurrect already closed rows.
     row.update(review_progress_metrics(review_progress))
-    row.update(suggested_closure_metrics(workspace_apply_report, review_progress))
+    row.update(suggested_closure_metrics(workspace_apply_report, review_progress, row["review_queue_snapshot"]))
     row["risk_flags"] = risk_flags(row)
     add_use_gate(row)
     return row

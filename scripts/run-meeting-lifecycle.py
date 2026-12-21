@@ -9,6 +9,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -518,6 +519,8 @@ class MeetingLifecycle:
                     return f"skip:{action}", "structured refresh after enrichment did not pass"
                 if not self.review_is_required():
                     return f"skip:{action}", "structured readiness has no review gate"
+                if self.optional_execution_budget_sec(action) < 10.0:
+                    return f"skip:{action}", "preview budget below 10s minimum after apply reserve"
             if action == "review_suggested_apply":
                 preview_status = self.state["actions"]["review_suggested_preview"].get("status")
                 if preview_status != "passed":
@@ -561,8 +564,9 @@ class MeetingLifecycle:
             "attribute_speakers": [base, "report", session],
             "enrich": [base, "enrich", session],
             "refresh_after_enrich": [base, "report", session],
-            "review_suggested_preview": [base, "review", "suggested", "preview", session],
-            "review_suggested_apply": [base, "review", "suggested", "apply", session],
+            "review_suggested_preview": [base, "review", "suggested", "preview", session,
+                                         "--skip-targeted-judge", "--skip-target-me"],
+            "review_suggested_apply": [base, "review", "suggested", "apply", session, "--prepared-only"],
             "refresh_after_review": [base, "report", session],
             "refresh_final_state": [base, "report", session],
             "finish": [base, "finish", session]
@@ -582,10 +586,11 @@ class MeetingLifecycle:
                 self.enrichment_budget_remaining_sec()
             )
             action_state["finalization_reserve_sec"] = rounded(
-                self.enrichment_finalization_reserve_sec() if action == "enrich" else 0.0
+                self.enrichment_finalization_reserve_sec() if action == "enrich"
+                else self.review_apply_reserve_sec() if action == "review_suggested_preview" else 0.0
             )
             action_state["execution_budget_sec"] = rounded(
-                self.enrichment_execution_budget_sec() if action == "enrich" else self.enrichment_budget_remaining_sec()
+                self.optional_execution_budget_sec(action)
             )
         if action == "process":
             action_state["pipeline_report_before"] = self.file_identity(self.pipeline_report_path())
@@ -623,8 +628,7 @@ class MeetingLifecycle:
                 elif action == "refresh_final_state":
                     timeout_sec = DEFAULT_FINAL_STATE_TIMEOUT_SEC
                 if action in OPTIONAL_ACTIONS:
-                    timeout_sec = (self.enrichment_execution_budget_sec() if action == "enrich"
-                                   else self.enrichment_budget_remaining_sec())
+                    timeout_sec = self.optional_execution_budget_sec(action)
                 extra_env = None
                 if action in REFRESH_ACTIONS and action != "attribute_speakers":
                     extra_env = {"MURMURMARK_SPEAKER_REFRESH_MODE": "cache_only"}
@@ -704,6 +708,45 @@ class MeetingLifecycle:
         self.save_state()
         self.event("action_passed", action=action, duration_sec=duration)
         return "passed"
+
+    def observe_attributed_text(self, action: str, outcome: dict[str, Any]) -> None:
+        """Report a verified reading generation once; never change a review or export gate."""
+        if self.state.get("first_attributed_text"):
+            return
+        speaker = outcome.get("speaker_resolution")
+        view = outcome.get("transcript_read_view")
+        if not isinstance(speaker, dict) or speaker.get("state") not in {"selected", "provisional"}:
+            return
+        if not isinstance(view, dict) or view.get("status") != "current" or not view.get("generation"):
+            return
+        import transcript_read_view
+
+        path = transcript_read_view.verified_path(self.session, outcome, expected_generation=view["generation"])
+        if path is None or path != self.output_path(outcome, "transcript") or path != self.session / str(view.get("path")):
+            return
+        try:
+            data = path.with_suffix(".json").read_bytes()
+            if hashlib.sha256(data).hexdigest() != view["generation"]:
+                return
+            turns = json.loads(data)["display_turns"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        if not isinstance(turns, list) or not any(
+            isinstance(row, dict) and row.get("role") == "remote" and str(row.get("text") or "").strip()
+            and re.fullmatch(r"remote_speaker_[0-9]+", str(row.get("speaker_label") or "")) for row in turns
+        ):
+            return
+        elapsed = rounded(time.monotonic() - self.attempt_started)
+        observation = {
+            "action": action, "state": speaker["state"], "generation": view["generation"],
+            "observed_at": now_iso(), "resume": self.resume, "attempt_sec": elapsed,
+            "after_stop_sec": None if self.resume else rounded(
+                elapsed + float(self.state.get("capture_finalize_elapsed_sec") or 0.0)),
+        }
+        self.state["first_attributed_text"] = observation
+        self.event("first_attributed_text", **observation)
+        print(f"[meeting] attributed_transcript_available ({speaker['state']}): {path}", flush=True)
+        print("[meeting] speaker labels do not imply review or export approval", flush=True)
 
     def run_command(
         self,
@@ -921,6 +964,7 @@ class MeetingLifecycle:
                 raise LifecycleError("authoritative transcript was not produced")
             print(f"[meeting] transcript_available: {transcript.resolve()}", flush=True)
             print("[meeting] evidence checks continue; this is not a guarded-export approval", flush=True)
+            self.observe_attributed_text(action, outcome)
         elif action == "enrich":
             if not self.deferred_is_complete():
                 raise LifecycleError("deferred enrichment did not reach a completed checkpoint")
@@ -973,6 +1017,7 @@ class MeetingLifecycle:
             readiness_profile = str(readiness.get("selected_profile") or "")
             if outcome_profile and readiness_profile and outcome_profile != readiness_profile:
                 raise LifecycleError("outcome and readiness selected profiles do not match")
+            self.observe_attributed_text(action, outcome)
         elif action == "finish":
             self.validate_fresh_export_manifest()
 
@@ -1111,6 +1156,16 @@ class MeetingLifecycle:
             self.enrichment_budget_remaining_sec() - self.enrichment_finalization_reserve_sec(),
         )
 
+    def review_apply_reserve_sec(self) -> float:
+        return min(30.0, self.enrichment_budget_remaining_sec() * 0.3)
+
+    def optional_execution_budget_sec(self, action: str) -> float:
+        if action == "enrich":
+            return self.enrichment_execution_budget_sec()
+        if action == "review_suggested_preview":
+            return max(0.0, self.enrichment_budget_remaining_sec() - self.review_apply_reserve_sec())
+        return self.enrichment_budget_remaining_sec()
+
     def budget_report(self, total_after_stop_sec: float) -> dict[str, Any]:
         ratio, maximum = self.budget_policy()
         capture = max(0.0, float(self.state.get("capture_elapsed_sec") or 0.0))
@@ -1241,8 +1296,8 @@ class MeetingLifecycle:
         )
         if report.get("answers_source") == "suggested" and report.get("dry_run") is True:
             preview_rows = closed.get("rows")
-            if isinstance(preview_rows, (int, float)) and int(preview_rows) > 0:
-                return int(preview_rows)
+            if isinstance(preview_rows, (int, float)):
+                return max(0, int(preview_rows))
         readiness = read_json(self.readiness_path()) or {}
         metrics = readiness.get("metrics") if isinstance(readiness.get("metrics"), dict) else {}
         value = metrics.get("suggested_closure_auto_rows")
@@ -1616,6 +1671,7 @@ class MeetingLifecycle:
             "verdict_path": display_path(verdict_path) if verdict_path and verdict_path.is_file() else None,
             "selected_profile": outcome.get("selected_profile") or readiness.get("selected_profile"),
             "selected_speaker_profile": outcome.get("selected_speaker_profile") or "aggregate_colleagues",
+            "first_attributed_text": self.state.get("first_attributed_text"),
             "speaker_resolution": outcome.get("speaker_resolution") or {
                 "state": "fallback",
                 "selected_speaker_profile": "aggregate_colleagues",

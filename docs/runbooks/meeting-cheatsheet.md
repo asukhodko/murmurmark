@@ -40,6 +40,11 @@ murmurmark meeting --target-bundle system
 Stop recording with `Ctrl-C`. Keep the terminal open while processing continues. The final block
 prints the selected transcript and whether manual review remains.
 
+`transcript_available` is the first batch text. If `attributed_transcript_available` follows,
+open that path in a second terminal to read the first verified version with speaker labels.
+`provisional` means some assignments are uncertain. The final selection can change; use
+`murmurmark transcript "$SESSION" --cat` after processing. Neither message clears review.
+
 The ordinary transcript is speaker-resolved automatically when current session-local evidence
 passes the promoted gates. Anonymous headings such as `remote_speaker_01` are expected; unsupported
 speech remains `Colleagues`. No extra `--rich` command is required.
@@ -53,6 +58,18 @@ If enrichment exhausted its budget, the printed `meeting --resume` command retri
 budget. Successful enrichment or review automatically reconciles the selected profile, speaker
 attribution, readiness, outcome and the remaining review queue. No separate internal refresh
 commands are required.
+
+Automatic review uses existing evidence and a prepared preview; it does not rerun judges during apply.
+Preview closure is a projection, not a completed review or export approval. For explicit diagnostics:
+
+```bash
+murmurmark review suggested "$SESSION" --skip-targeted-judge --skip-target-me
+murmurmark review suggested apply "$SESSION" --prepared-only
+```
+
+Use the same explicit session path for both commands. A stale-preview error requires a fresh preview,
+not `--force-asr`. Stronger-judge run records remain under
+`derived/audit/audio-review-pack/faster_whisper_judge_runs/`; they measure that judge only, not all ASR.
 
 Run `meeting` as the foreground command by itself. Do not paste the status/transcript command block
 into that terminal while capture or processing is still active: the shell buffers that input and may
