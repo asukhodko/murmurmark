@@ -9,6 +9,8 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
+import review_audio_evidence as evidence
+
 
 SCRIPT = Path(__file__).with_name("reconcile-session-state.py")
 spec = importlib.util.spec_from_file_location("murmurmark_reconcile_session_state", SCRIPT)
@@ -17,11 +19,67 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
+def check_queue_accounting(session: Path) -> None:
+    metrics = {
+        "manual_review_queue_rows": 2,
+        "manual_review_queue_seconds": 6.0,
+        "suggested_closure_manual_remaining_rows": 3,
+        "suggested_closure_manual_remaining_seconds": 9.0,
+    }
+    snapshot = {"unresolved_rows": 3, "interval_sum_seconds": 9.0}
+    readiness = {"selected_profile": "current", "metrics": dict(metrics), "review_queue_snapshot": snapshot}
+    outcome = {"selected_profile": "current", "metrics": dict(metrics), "review_queue_snapshot": snapshot}
+    documents = {
+        "session_readiness.json": readiness,
+        "outcome.json": outcome,
+        "selection.json": {"selected_profile": "current"},
+        "review_decisions_progress.json": {
+            "summary": {"total": 3, "reviewed": 1, "remaining": 2, "remaining_seconds": 6.0},
+            "queue_snapshot": snapshot,
+        },
+    }
+    with patch.object(module, "read_json", side_effect=lambda path: documents.get(path.name)), \
+            patch.object(evidence, "read_queue_snapshot", return_value=snapshot):
+        result = module.verify_consistency(session)
+        assert result["passed"], result
+        assert result["review_queue"]["rows"] == 2
+        assert result["unresolved_review_queue"]["rows"] == 3
+        # No suggested report is represented by null fields in readiness, not an empty queue.
+        for payload in (readiness, outcome):
+            payload["metrics"]["suggested_closure_manual_remaining_rows"] = None
+            payload["metrics"]["suggested_closure_manual_remaining_seconds"] = None
+        assert module.verify_consistency(session)["passed"]
+        for payload in (readiness, outcome):
+            payload["metrics"] = dict(metrics)
+        for key, wrong, check in (
+            ("manual_review_queue_rows", 3, "review_rows_agree"),
+            ("suggested_closure_manual_remaining_rows", 2, "review_rows_agree"),
+            ("manual_review_queue_seconds", 9.0, "review_seconds_agree"),
+            ("suggested_closure_manual_remaining_seconds", 6.0, "review_seconds_agree"),
+        ):
+            outcome["metrics"][key] = wrong
+            result = module.verify_consistency(session)
+            assert not result["passed"] and result["checks"][check] is False, result
+            outcome["metrics"][key] = metrics[key]
+        snapshot["interval_sum_seconds"] = None
+        for payload in (readiness, outcome):
+            payload["metrics"]["suggested_closure_manual_remaining_seconds"] = None
+        assert module.verify_consistency(session)["passed"]
+        for wrong in (0.0, 6.0, 9.0):
+            outcome["metrics"]["suggested_closure_manual_remaining_seconds"] = wrong
+            assert not module.verify_consistency(session)["checks"]["review_seconds_agree"]
+        outcome["metrics"]["suggested_closure_manual_remaining_seconds"] = None
+    with patch.object(module, "read_json", side_effect=lambda path: documents.get(path.name)), \
+            patch.object(evidence, "read_queue_snapshot", return_value=None):
+        assert not module.verify_consistency(session)["checks"]["review_queue_snapshot_current"]
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix="murmurmark-reconcile-interrupt-") as directory:
         session = Path(directory) / "session"
         session.mkdir()
         (session / "session.json").write_text("{}\n", encoding="utf-8")
+        check_queue_accounting(session)
         for reason, command in (
             ("deferred_enrichment", "enrich"),
             ("explicit_refresh", "report"),
@@ -68,7 +126,7 @@ def main() -> None:
             module.refresh_review_plan(session, SCRIPT.parent.parent, [], rebase=False, metadata_only=True)
         workspace = next(command for name, command in commands if "workspace" in name)
         assert "--metadata-only" in workspace and "--rebase-decisions" not in workspace
-    print("session state reconciliation interruption ok")
+    print("session state reconciliation interruption and queue accounting ok")
 
 
 if __name__ == "__main__":

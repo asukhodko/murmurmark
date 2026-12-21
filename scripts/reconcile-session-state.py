@@ -14,7 +14,7 @@ from murmurmark_deadline import BUDGET_EXIT, run_bounded
 
 
 SCHEMA = "murmurmark.session_state_reconciliation/v1"
-SCRIPT_VERSION = "0.1.0"
+SCRIPT_VERSION = "0.1.1"
 
 
 class ReconciliationError(RuntimeError):
@@ -306,6 +306,12 @@ def verify_consistency(session: Path) -> dict[str, Any]:
     nonempty_profiles = {value for value in profiles.values() if value}
     remaining_rows = int(progress_summary.get("remaining") or 0)
     remaining_seconds = round(float(progress_summary.get("remaining_seconds") or 0.0), 3)
+    # Progress counts unanswered questions; needs_review remains unresolved in the snapshot.
+    snapshot = read_queue_snapshot(session)
+    unresolved_rows = snapshot["unresolved_rows"] if snapshot is not None else remaining_rows
+    unresolved_seconds = (
+        optional_float(snapshot, "interval_sum_seconds") if snapshot is not None else remaining_seconds
+    )
     metric_rows = optional_int(readiness_metrics, "suggested_closure_manual_remaining_rows")
     metric_seconds = optional_float(readiness_metrics, "suggested_closure_manual_remaining_seconds")
     outcome_rows = optional_int(outcome_metrics, "suggested_closure_manual_remaining_rows")
@@ -314,15 +320,25 @@ def verify_consistency(session: Path) -> dict[str, Any]:
     canonical_seconds = round(float(readiness_metrics.get("manual_review_queue_seconds") or 0.0), 3)
     outcome_canonical_rows = int(outcome_metrics.get("manual_review_queue_rows") or 0)
     outcome_canonical_seconds = round(float(outcome_metrics.get("manual_review_queue_seconds") or 0.0), 3)
+
+    def suggested_seconds_agree(metrics: dict[str, Any]) -> bool:
+        key = "suggested_closure_manual_remaining_seconds"
+        if key not in metrics or (
+            metrics.get(key) is None and metrics.get("suggested_closure_manual_remaining_rows") is None
+        ):
+            return True
+        value = optional_float(metrics, key)
+        if value is None or unresolved_seconds is None:
+            return value == unresolved_seconds or (snapshot is None and value is None)
+        return abs(value - unresolved_seconds) <= 0.001
+
     checks = {
         "selected_profile_agrees": len(nonempty_profiles) <= 1,
         "review_rows_agree": remaining_rows == canonical_rows == outcome_canonical_rows
-        and (metric_rows is None or remaining_rows == metric_rows)
-        and (outcome_rows is None or remaining_rows == outcome_rows),
-        "review_seconds_agree": (
-            metric_seconds is None or abs(remaining_seconds - metric_seconds) <= 0.001
-        )
-        and (outcome_seconds is None or abs(remaining_seconds - outcome_seconds) <= 0.001)
+        and (metric_rows is None or unresolved_rows == metric_rows)
+        and (outcome_rows is None or unresolved_rows == outcome_rows),
+        "review_seconds_agree": suggested_seconds_agree(readiness_metrics)
+        and suggested_seconds_agree(outcome_metrics)
         and abs(remaining_seconds - canonical_seconds) <= 0.001
         and abs(remaining_seconds - outcome_canonical_seconds) <= 0.001,
         "speaker_selection_current": selection.get("selected_profile") == readiness.get("selected_profile")
@@ -330,7 +346,6 @@ def verify_consistency(session: Path) -> dict[str, Any]:
         and selection.get("selected_speaker_profile") == speaker.get("selected_speaker_profile")
         and (selection.get("selected_transcript") or {}).get("path") == speaker.get("transcript_path"),
     }
-    snapshot = read_queue_snapshot(session)
     if (outcome.get("transcript_read_view") or {}).get("status") == "current":
         from transcript_read_view import verified_path
 
@@ -352,6 +367,8 @@ def verify_consistency(session: Path) -> dict[str, Any]:
         "profiles": profiles,
         "review_queue_fingerprint": snapshot.get("fingerprint") if snapshot else None,
         "review_queue": {"rows": remaining_rows, "seconds": remaining_seconds},
+        "unresolved_review_queue": {"rows": unresolved_rows, "seconds": unresolved_seconds,
+                                    "source": "queue_snapshot" if snapshot is not None else "legacy_progress"},
         "readiness_review_queue": {"rows": metric_rows, "seconds": metric_seconds},
         "outcome_review_queue": {"rows": outcome_rows, "seconds": outcome_seconds},
         "canonical_readiness_review_queue": {"rows": canonical_rows, "seconds": canonical_seconds},
