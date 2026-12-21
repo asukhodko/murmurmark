@@ -27,7 +27,8 @@ a valid pointer the publisher stores its receipt with the immutable generation. 
 checks the versioned semantic fingerprint, session, profile, canonical paths, rich generation
 and both file hashes. It reports historical status and digest on stderr. This checks stored
 integrity, not current eligibility, identity or export. Without a receipt there is no recovery
-by filename. `--cat` sends file bytes to stdout and CLI warnings to stderr.
+by filename. For attributed publications, `--cat` sends file bytes to stdout and CLI
+warnings to stderr. Legacy role-only Markdown still gets an inline warning if capture was incomplete.
 
 The projection uses every currently pending question from the fingerprint-bound review snapshot,
 including questions created after the original source quality flags. Markdown links each question

@@ -6748,6 +6748,11 @@ enum TranscriptCommands {
             }
         }
         if cat {
+            // Legacy role-only files have no publication header to carry a capture warning.
+            if kind == "aggregate_colleagues", let continuityWarning {
+                let warning = "> [!WARNING]\n> \(continuityWarning.message).\n\n"
+                FileHandle.standardOutput.write(Data(warning.utf8))
+            }
             FileHandle.standardError.write(Data(attributionDisclaimer(kind: kind).utf8))
             let data = try Data(contentsOf: url)
             FileHandle.standardOutput.write(data)
