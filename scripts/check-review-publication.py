@@ -147,6 +147,9 @@ def check_word_projection():
     assert partial["projection"]["lost_labels"] == [{"word": "0:1", "reason": "word_not_uniquely_aligned"}]
     assert [t["speaker_id"] for t in partial["utterances"][0]["speaker_turns"]] == ["a", None]
     assert partial["utterances"][-1]["speaker_turns"][0]["speaker_id"] is None
+    raw.insert(0, raw[0])
+    assert project()["utterances"][0]["speaker_turns"][0]["speaker_id"] is None
+    raw.pop(0)
     current[0]["end"] = 1.8
     assert project()["projection"]["invalidated_speakers"] == ["a"]
     assert project()["projection"]["attributed_words"] == 2  # dependent row 2 also lost its anchor

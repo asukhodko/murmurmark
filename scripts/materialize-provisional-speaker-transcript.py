@@ -466,6 +466,8 @@ def project_v3_words(
     output = []
     assigned = []
     total = 0.0
+    raw_counts = Counter((w["normalized"], w["start"], w["end"]) for w in raw)
+
     def key(word):
         return word["text"], word["start"], word["end"], word["timing_source"]
 
@@ -484,6 +486,7 @@ def project_v3_words(
                 if uid not in edits:
                     original = previous[index]
                 elif (word["timing_source"] == "raw_whisper_token" and word["end"] > word["start"]
+                      and raw_counts[word["normalized"], word["start"], word["end"]] == 1
                       and current_counts[key(word)] == counts[key(word)] == 1):
                     original = lookup[key(word)]
             label = original and original["speaker_id"]
@@ -1238,6 +1241,7 @@ def materialize(args: argparse.Namespace) -> dict[str, Any]:
     display_rows = publication.display_turns(output_utterances, normalized_attributions, timing_evidence)
     transcript_payload = {
         "schema": TRANSCRIPT_SCHEMA,
+        "renderer_sha256": sha256_file(Path(__file__)),
         "version": 1,
         "session_id": session.name,
         "state": state,

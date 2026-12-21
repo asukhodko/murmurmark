@@ -113,7 +113,7 @@ def old_sessions(root: Path, capture_out: Path, pins: set[str]) -> list[Path]:
                     and session.name not in pins and session != capture_out
                     and (session / "derived/retention/derived_compaction.pending.json").is_file()):
                 recover_receipt(session, root)
-        except (OSError, ValueError, TypeError, AttributeError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
         if ended_at is not None:
             eligible.append((ended_at, session))
@@ -147,13 +147,19 @@ def recover_receipt(session: Path, root: Path) -> None:
 
 def retry_key(session: Path) -> list:
     # Scheduling hint only. Never substitutes for proof under locks.
+    pointer = "derived/transcript-rich/read-view-v1/selection.json"
     paths = ["session.json", "derived/meeting-lifecycle/state.json",
              "derived/pipeline-run/pipeline_run_state.json",
              "derived/readiness/session_readiness.json", "derived/outcome/outcome.json",
              "derived/readiness/review-plan/review_decisions.jsonl",
-             "derived/transcript-rich/read-view-v1/selection.json",
+             pointer,
              "derived/transcript-rich/speaker-resolved-default-v1/selection.json",
              "derived/transcript-rich/speaker-resolved-default-v1/provisional/selection.json"]
+    selection = compaction.read_json(session / pointer) or {}
+    generation = selection.get("generation")
+    if isinstance(generation, str) and len(generation) == 64 and not set(generation) - set("0123456789abcdef"):
+        paths.extend(f"derived/transcript-rich/read-view-v1/generations/{generation}/transcript.read.{suffix}"
+                     for suffix in ("md", "json"))
     result = []
     for path in paths:
         try:
@@ -237,6 +243,8 @@ def run_preflight(
         if queue.get("cursor") in names:
             pivot = names.index(queue["cursor"]) + 1
             sessions = sessions[pivot:] + sessions[:pivot]
+    except Deadline:
+        status = "partial_budget"
     except (OSError, ValueError) as error:
         status = "skipped_invalid_evidence"
         errors.append(str(error))
@@ -295,6 +303,11 @@ def run_preflight(
                     except (ImportError, OSError, RuntimeError, ValueError, KeyError, TypeError,
                             subprocess.SubprocessError) as error:
                         row["diagnostic_storage"] = {"deferred": str(error)}
+        except Deadline:
+            row["status"] = "deferred_deadline"
+            rows.append(row)
+            status = "partial_budget"
+            break
         except BlockingIOError:
             row["status"] = "skipped_busy"
         except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired) as error:
@@ -394,18 +407,24 @@ def main() -> int:
                               env={**os.environ, "MURMURMARK_STORAGE_WORKER": str(os.getpid())})
     try:
         status = worker.wait(timeout=budget - 0.5)
-        if status in (0, 2):
-            return status
     except (subprocess.TimeoutExpired, Deadline, KeyboardInterrupt):
-        pass
+        status = 75
+    # A verifier may have its own children still running after its parent timed out.
     for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
             os.killpg(worker.pid, sig)
         except ProcessLookupError:
             break
+        except PermissionError:
+            # Darwin can return EPERM for a group containing only an exited child.
+            if worker.poll() is not None:
+                break
+            worker.send_signal(sig)
         if sig == signal.SIGTERM:
             time.sleep(0.1)
     worker.wait()
+    if status in (0, 2):
+        return status
     total, free = free_space(args.capture_out.parent, shutil.disk_usage)
     required = min(50 * GIB, total // 10)
     print(f"storage_preflight: maintenance deferred; {free / GIB:.2f} GiB free, "

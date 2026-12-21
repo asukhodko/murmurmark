@@ -9,8 +9,11 @@ import fcntl
 import importlib.util
 import io
 import itertools
-import time
+import signal
+import subprocess
+import sys
 import tempfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -303,16 +306,61 @@ def check_budget_and_races():
             assert identities(retained) == retained
         fixtures.write_json(pin, {"sessions": []})
         with patch.object(preflight.compaction, "apply_manifest", side_effect=preflight.Deadline):
-            try:
-                run(root)
-                raise AssertionError("missing interrupt")
-            except preflight.Deadline:
-                assert identities(retained) == retained
-        assert run(root) == 0 and not (s / RAW[0]).exists()
+            assert run(root) == 0
+            assert report(root)["sessions"][0]["status"] == "deferred_deadline"
+            assert identities(retained) == retained
+        write = preflight.compaction.atomic_write_json
+
+        def crash_after_delete(path, value):
+            if path.name == "derived_compaction.json" and value.get("status") == "applied":
+                raise OSError("interrupted commit")
+            write(path, value)
+
+        with patch.object(preflight.compaction, "atomic_write_json", side_effect=crash_after_delete):
+            assert run(root) == 0 and not (s / RAW[0]).exists()
+        receipt = s / "derived/retention/derived_compaction.json"
+        assert receipt.with_suffix(".pending.json").is_file()
+        assert run(root) == 0 and not receipt.with_suffix(".pending.json").exists()
+        assert preflight.compaction.read_json(receipt)["verification"]["passed"]
         assert (s / TRANSCRIPT).is_file()
 
 
+def check_watchdog():
+    # Even a stuck worker cannot bypass a fresh reserve measurement.
+    with tempfile.TemporaryDirectory() as temporary, redirect_stderr(io.StringIO()):
+        root = Path(temporary).resolve()
+        args = SimpleNamespace(maintenance=False, capture_out=root / "new", sessions_root=root)
+        launch = subprocess.Popen
+        previous = signal.getsignal(signal.SIGTERM)
+        low = 1024 * preflight.GIB, 39 * preflight.GIB
+        high = low[0], 51 * preflight.GIB
+        try:
+            for after, expected in ((low, 2), (high, 0)):
+                children = []
+
+                def slow(*args, **kwargs):
+                    child = launch([sys.executable, "-c", "import time; time.sleep(20)"], **kwargs)
+                    children.append(child)
+                    return child
+
+                with patch.object(preflight, "parse_args", return_value=args), \
+                        patch.object(preflight, "free_space", side_effect=[low, after]), \
+                        patch.object(preflight, "CLEANUP_BUDGET_SEC", 1.0), \
+                        patch.object(subprocess, "Popen", side_effect=slow):
+                    start = time.monotonic()
+                    assert preflight.main() == expected
+                    assert time.monotonic() - start < 2
+                    assert len(children) == 1 and children[0].poll() is not None
+            with patch.object(preflight, "parse_args", return_value=args), \
+                    patch.object(preflight, "free_space", return_value=high), \
+                    patch.object(subprocess, "Popen", side_effect=AssertionError("unexpected worker")):
+                assert preflight.main() == 0
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+
+
 def main() -> int:
+    check_watchdog()
     check_progress_and_recovery()
     check_budget_and_races()
     check_archive_and_protections()
