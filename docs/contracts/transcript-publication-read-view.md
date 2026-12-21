@@ -1,6 +1,6 @@
 # Transcript Publication Read View
 
-Updated: 2026-10-06. Scope: selected, provisional, unavailable and fallback reading projections.
+Updated: 2026-12-21. Scope: selected, provisional, unavailable and fallback reading projections.
 The frozen strict publisher, primary ASR producer, base dialogue and policies are unchanged.
 
 ## Selected Reading Projection
@@ -13,11 +13,29 @@ The CLI verifies the captured generation ID and opens that immutable file, not a
 Missing/stale projection falls back to the verified source with an explicit CLI warning.
 `--aggregate`, explicit profiles and reviewed-name rich views keep their existing semantics.
 
+If the frozen remote snapshot differs, only intact v1/v2/v3 bundles qualify for a local
+projection. The verifier checks the original CAF, prepared remote audio, raw token stream,
+enrollment, models, manifests and promotion decisions. It replays word boundaries and turns.
+A changed candidate ID alone neither establishes nor invalidates provenance. A changed audio
+span or eligibility invalidates its dependent cluster; a text-only edit retains only unique,
+time-matched raw words. Unsupported words stay unknown. The provisional receipt records
+invalidations and lost word IDs. Strict selection, identity and export policy are unchanged.
+
+`transcript SESSION --historical [--generation SHA256] [--cat|--path-only]` reads a provisional
+receipt explicitly. Without a digest it checks the last provisional pointer. Before replacing
+a valid pointer the publisher stores its receipt with the immutable generation. The reader
+checks the versioned semantic fingerprint, session, profile, canonical paths, rich generation
+and both file hashes. It reports historical status and digest on stderr. This checks stored
+integrity, not current eligibility, identity or export. Without a receipt there is no recovery
+by filename. `--cat` sends file bytes to stdout and CLI warnings to stderr.
+
 The projection uses every currently pending question from the fingerprint-bound review snapshot,
 including questions created after the original source quality flags. Markdown links each question
-to its independent ID/reason in an appendix. Questions without matching utterances stay explicitly
-unplaced in that appendix. Unresolved historical decisions from older profiles are likewise retained
-there with their original profile, never attached to current utterances just because IDs match.
+to its independent ID/reason in an appendix. A current-profile question without matching utterances
+also gets a standalone audio-review marker when it has a valid interval. The marker does not invent
+text or a speaker, and retains its independent question ID. Invalid-time questions remain explicitly
+unplaced in the appendix. Unresolved historical decisions from older profiles are retained there
+with their original profile, never attached to current utterances just because IDs match.
 A closed question is not recreated from a historical source flag. `needs_review` is an answered but
 still unresolved question; open-question totals are not the progress command's unanswered totals.
 Missing/stale queue means unknown completeness, not zero remaining work. Display-time conflicts
@@ -39,7 +57,9 @@ preserving word order and labels. Known display starts are sorted globally so an
 turn can appear between two remote turns. Missing time is `??:??`, never an invented zero.
 
 `time_basis` distinguishes `speaker_turn`, `utterance`, `parent_interval`, `unknown`,
-`acoustic_lower_bound` and `unsupported_audio_time`. Parent fallback and sound bounds are
+`acoustic_lower_bound`, `unsupported_audio_time` and `point_interval`. A nonempty point interval
+gets `zero_duration_text_interval` and an approximate locator, never an invented duration. A
+nonempty zero-duration child invalidates timing precision for the whole parent. Parent fallback and sound bounds are
 approximate. Parent fallback is shown as `~start-end`, never a precise repeated start. Intersections
 link the involved utterance IDs without claiming simultaneous speech or exact word ordering.
 None modifies source timing, overlap gates, speaker eligibility or primary ASR.
@@ -72,8 +92,9 @@ micro-ASR padding where available), selected bounds and source candidate/repair.
 `display_turns.source_interval` keeps its previous meaning; it must not be mistaken for the original
 ASR interval. Missing metadata stays null, not an invented time.
 
-The shared `interval_ownership_v1` check covers ordinary Me and remote candidates, even with empty
-repair metadata and `quality.needs_review=false`. A refinement exceeding 250ms without complete
+The shared `interval_ownership_v2` check covers ordinary Me and remote candidates, even with empty
+repair metadata and `quality.needs_review=false`. Nonempty point intervals always require review.
+A refinement exceeding 250ms without complete
 selected-word support requires review when there are at least four words and either more than
 24 non-space normalized characters/second, or a duration reduction of at least one third with
 five or more words/second. There is no 1.25-second cutoff. These are conservative triage thresholds,
@@ -84,10 +105,24 @@ The same `text_interval_narrowed_without_word_support` reason reaches JSON, Mark
 text-review queue. Suggested keep/drop cannot close that question; preserving a hypothesis is not
 verification of its time ownership. Remote questions never gain an automatic deletion action.
 
+Exact contiguous token matches between overlapping Me and remote intervals create conservative
+context-review evidence. It records both token ranges and unmatched local words, not proof of echo
+or word ownership. Genuine short answers are not flagged by similarity alone. These questions
+permit keep/review/skip, not whole-Me deletion; neither lexical agreement nor shared decoder PCM
+is an independent acoustic vote. An unanswered ownership question also vetoes an automatic drop
+from another review lane for the same session/profile/Me utterance; the pending question itself is
+not marked answered. Reused-v3 voice-window conflicts are also warnings only: labels
+and strict eligibility remain unchanged. See `docs/project/2026-10-13-word-ownership-and-recovery.md`.
+
 Publication fingerprints include renderer, micro/interval evidence helpers, acoustic helper and raw identity.
 Both immutable JSON and Markdown are written before the selection pointer. Verification rejects
 stale code/audio and ordinary read commands do not run inference or rewrite session artifacts.
 Coverage remains label coverage, not measured accuracy. Strict promotion/export gates are unchanged.
+
+After verified `transcript_only` archival, the default `transcript` command may display the exact
+generation verified before audio deletion. It checks the compaction receipt, retained identities,
+current review inputs and publication hashes, and warns that audio cannot be audited again.
+Preliminary labels remain preliminary; this receipt is not used by processing or export.
 
 ## Complete Review Queue
 

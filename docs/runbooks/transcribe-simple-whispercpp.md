@@ -325,7 +325,7 @@ murmurmark finish "$SESSION"
 ```
 
 It refreshes readiness, attempts the guarded export with JSON evidence, writes retention plan and
-provider payload manifest after a successful export, compacts rebuildable derived audio, and ends
+provider payload manifest after a successful export, defers audio archival for at least 48 hours, and ends
 with a read-only `less ...` command for the bundle. Open `index.md` first. It is the user-facing
 start page: verdict, selected profile, review burden, links to notes/transcript/evidence,
 retention/privacy summary and the next command.

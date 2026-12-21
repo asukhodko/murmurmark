@@ -170,8 +170,8 @@ remote voices against four published acoustic clusters, weighted purity `0.89810
 recall `0`, closing `ADVANCE_SEGMENTATION` and opening a bounded boundary experiment.
 Frozen Boundary and Minority-Voice Segmentation v1 subsequently closed `KEEP_COVERAGE_V3`: real
 boundary precision `0.044688`, speaker-count ratio `0.5`, minority recall `0.017161`, exact word
-conservation and byte-exact replay. Current work rebaselines fresh speaker-resolved sessions before
-choosing another model or heuristic.
+conservation and byte-exact replay. The fresh rebaseline is complete. The [current goal](../project/current-goal.md)
+tests local echo-reference alignment without weakening publication, archival or local speech safety.
 Notes, external writes and UI remain optional.
 
 Detailed experiment metrics through 2026-07-19 are preserved under `docs/history/`.

@@ -1,12 +1,12 @@
 # MurmurMark CLI Roadmap
-Updated: 2026-10-06
+Updated: 2026-12-21
 Это читаемое представление активного плана OpsKarta v3:
 
 - `docs/roadmap/murmurmark-cli-roadmap.plan.yaml`
 YAML владеет статусами и зависимостями. `docs/project/current-goal.md` раскрывает единственную
 исполняемую цель. Завершённые эксперименты остаются в `docs/research/`, `docs/testing/` и
 `docs/history/`, но не определяют текущий приоритет.
-Ремонт 1–6 октября: interval-проверки, полный review, сохранение labels, metadata-only finalization и shared listening. [Работы и ограничения](../project/2026-10-06-transcript-evidence-repair.md).
+Текущий приоритет: проверить локальную задержку remote перед FIR без потери Me. [Критерии приёмки](../project/current-goal.md).
 ## Правила Планирования
 - В работе находится ровно одна цель со статусом `current`.
 - Основной путь заканчивается надёжной speaker-resolved транскрибацией, а не производными заметками.
@@ -65,7 +65,7 @@ Raw CAF и batch output authoritative. Live Shadow capture-safe, но advisory; 
 | Remote speaker diarization v2 | `done` | Coverage `91.9071%`, B-cubed F1 `0.960690`, exact words |
 | Remote speaker coverage v3 | `done` | Coverage `93.9312%`, B-cubed F1 `0.962171`, exact v2 labels |
 | Remote speaker residual v4 | `done` | `DO_NOT_PROMOTE`: safe ceiling `14.57%` words / `13.98%` seconds |
-| Speaker-resolved default | `done` | 6/6 strict; provisional read view prevents silent loss of all attribution |
+| Speaker-resolved default | `done` | 6/6 strict на исходном корпусе; частичная совместимость при изменении remote ещё не обеспечена |
 | Lexical correctness | `done/blocker` | Exact 67-word subset WER/CER `0`; real meetings lack human truth |
 | Independent remote speaker evidence | `done` | `DO_NOT_PROMOTE`: 53 words / `23.357s`, no direct candidate truth |
 | Residual speaker reference | `done/blocker` | 278 blind items; `REFERENCE_INSUFFICIENT`, direct truth 0/53 |
@@ -100,62 +100,33 @@ Raw CAF и batch output authoritative. Live Shadow capture-safe, но advisory; 
 | Speaker-Bounded Chronology Evidence Arbitration v1 | `done` | 38/52 rows and 255.97/345.94s closed; 14 rows / 89.97s passed downstream |
 | Word-Level Chronology Localization v1 | `done` | 9/14 residual rows and 52.83/89.97s closed; final bound 5 rows / 37.14s |
 | Review-Safe Attributed Handoff v1 | `done` | Review compatibility, scope/provenance, deadlines and coherent queue; three cached replays |
-| Bounded Evidence Compute v1 | `current` | Tested cache candidate; production integration needs explicit producer requalification |
-| Human-reviewed lexical seed v1 | `blocked` | Frozen 0/28 queue waits for direct human text |
+| Publication & Storage Reliability v1 | `done` | 3167/3167 и 4294/4295 меток сохранены; 8 исторических версий; очередь 1+21 |
+| Adaptive Reference Alignment v1 | `current` | Проверить локальный сдвиг перед FIR на записях и контролях |
+| Bounded Evidence Compute v1 | `next` | Кэш проверен изолированно, нужна квалификация на новом корпусе |
+| Modern Remote Diarization v1 | `later` | Сравнить голоса на одинаковом тексте, включая редких участников |
+| Local ASR Engine Comparison v1 | `later` | Сопоставить точность и стоимость на одинаковом входе |
+| Human-reviewed lexical seed v1 | `blocked` | На 21 декабря получено 8/28 ответов, требуется ещё 20 |
 | Session-scoped lexical context v1 | `blocked` | Compact per-meeting context waits for direct lexical truth |
 | Speaker-resolved transcript terminal gate v1 | `blocked` | Final product pass waits for instrument and lexical context |
 | Local mic multi-speaker diarization v1 | `idea` | Opens only after a real scenario and labelled evidence |
 ## Актуальная Цепочка
+
 ```mermaid
-flowchart LR
-    B["Done<br/>Remote Speaker<br/>Evidence Map v1"]
-    D["Done<br/>Remote Speaker<br/>Diarization v2"]
-    F["Fail open<br/>aggregate Colleagues"]
-    P["Done<br/>Transcript Perfection<br/>Corpus v1"]
-    R["Done<br/>Remote Speaker<br/>Coverage v3"]
-    V["Done: DO_NOT_PROMOTE<br/>Remote Speaker<br/>Residual Evidence v4"]
-    H["Done: PROMOTE<br/>Speaker-Resolved<br/>Default v1"]
-    L["Done: REFERENCE_INSUFFICIENT<br/>Lexical Accuracy<br/>Reference Corpus v1"]
-    I["Done: DO_NOT_PROMOTE<br/>Independent Remote<br/>Speaker Evidence v1"]
-    C["Done: REFERENCE_INSUFFICIENT<br/>Remote Speaker Residual<br/>Reference Corpus v1"]
-    Q["Done: DO_NOT_ADVANCE WavLM<br/>Controlled Remote Speaker<br/>Truth Lab v1"]
-    A["Done: DO_NOT_PROMOTE<br/>Duration-Aware Remote Speaker<br/>Attribution v2"]
-    S["Done: DO_NOT_PROMOTE<br/>Segment-Context Remote Speaker<br/>Attribution v1"]
-    E["Done: ADVANCE IDENTITY<br/>Remote Speaker Attribution<br/>Error Decomposition v1"]
-    K["Done: PROMOTE LAB ECAPA<br/>Stronger Remote Speaker Identity<br/>Backend Qualification v1"]
-    N["Done: DO_NOT_PROMOTE<br/>ECAPA Remote Speaker<br/>Shadow Qualification v1"]
-    Z["Done: ADVANCE INTERVAL<br/>Remote Speaker Shadow<br/>Error Decomposition v1"]
-    J["Done: DO NOT ADVANCE<br/>Bounded Remote Speaker<br/>Interval Purification v1"]
-    G["Done: DO NOT ADVANCE<br/>Session-Local Remote Speaker<br/>Enrollment Hardening v1"]
-    T["Done: DIRECT TRUTH READY<br/>Remote Speaker<br/>Direct Truth Seed v1"]
-    W["Done: KEEP COVERAGE V3<br/>Direct-Truth Candidate<br/>Adjudication v1"]
-    X["Done: KEEP COVERAGE V3<br/>Enrollment Purity and<br/>Abstention Hardening v2"]
-    Y["Done: KEEP EXISTING<br/>Homogeneous Session-Local<br/>Enrollment Mining v1"]
-    RC["Done: GEOMETRY BOUND<br/>Label-Independent<br/>Re-Clustering v1"]
-    SR["Done: KEEP EXPLICIT UNKNOWN<br/>Stronger Local Speaker<br/>Representation v1"]
-    TD["Done: KEEP EXPLICIT UNKNOWN<br/>Temporal End-to-End Remote<br/>Diarization v1"]
-    M["Done: DIRECT TRUTH V2 READY<br/>Remote Speaker Disjoint<br/>Truth Expansion v2"]
-    MQ["Done: KEEP COVERAGE V3<br/>Disjoint Remote Speaker<br/>Model Qualification v1"]
-    UG["Done: ADVANCE SEGMENTATION<br/>Remote Speaker Cluster Purity<br/>Reference v1"]
-    RI["Done: PROMOTE<br/>Residual Transcript<br/>Integrity v1"]
-    BM["Done: KEEP COVERAGE V3<br/>Remote Speaker Boundary and<br/>Minority-Voice Segmentation v1"]
-    EC["Done<br/>Enrichment Transaction and<br/>Cache Coherence v1"]
-    RB["Done: REBASELINE ESTABLISHED<br/>Post-Segmentation<br/>Transcript Rebaseline v1"]
-    CC["Done: EVIDENCE BOUND<br/>Capture Continuity<br/>Loss Closure v1"]
-    RU["Done: EVIDENCE BOUND<br/>Remote Unknown<br/>Evidence Recovery v1"]
-    TI["Done: INSTRUMENT READY<br/>Speaker-Resolved<br/>Terminal Instrument v1"]
-    CH["Done: PROMOTE<br/>Speaker-Bounded Chronology<br/>Evidence Arbitration v1"]
-    WL["Done: PROMOTE<br/>Word-Level Chronology<br/>Localization v1"]
-    RH["Done<br/>Review-Safe<br/>Attributed Handoff v1"]
-    BC["Current: qualification<br/>Bounded Evidence<br/>Compute v1"]
-    HL["Blocked<br/>Human-Reviewed<br/>Lexical Seed v1"]
-    LC["Blocked<br/>Session-Scoped<br/>Lexical Context v1"]
-    TG["Later<br/>Speaker-Resolved Transcript<br/>Terminal Gate v1"]
-    O["Optional<br/>Notes, retrieval,<br/>work proposals"]
-    B --> D --> P --> R --> V --> H --> L --> I --> C --> Q --> A --> S --> E --> K --> N --> Z --> J --> G --> T --> W --> X --> Y --> RC --> SR --> TD --> M --> MQ --> UG --> RI --> BM --> EC --> RB --> CC --> RU --> TI --> CH --> WL --> RH --> BC --> HL --> LC --> TG
-    F --> D
-    L -.-> O
+flowchart TD
+    H["Готово: Review-Safe Attributed Handoff"] --> P["Готово: публикация и хранение"]
+    P --> D["Сейчас: задержка remote перед FIR"]
+    D --> C["Квалификация кэша и время до текста"]
+    C --> V["Сравнение диаризации"]
+    V --> A["Сравнение локальных ASR"]
+    L["Отдельно: ручная разметка слов"] -.->|оценка точности| A
+    L --> X["Контекст конкретной встречи"]
+    A --> X
+    X --> T["Итоговая проверка всех восьми критериев"]
 ```
+
+Этапы исследований разрешают сравнение кандидатов, но не гарантируют замену текущей реализации.
+Ручную разметку можно продолжить независимо. Без неё нельзя подтвердить выигрыш в точности слов.
+История завершённых этапов приведена ниже и в полном графе OpsKarta.
 ### Promoted Foundation — `done`
 Coverage v3 promoted anonymous word attribution: coverage `93.9312%`, B-cubed F1 `0.962171`, pairwise precision `0.961675`, exact words and aggregate fallback.
 Residual v4 did not promote. Speaker-Resolved Transcript Default v1 exposes Coverage v3 through ordinary read/handoff/export; names require explicit review.
@@ -262,7 +233,7 @@ raw and `reviewed_v1` hashes unchanged, preserved 47 archived decisions and conv
 On `2026-08-20_17-47-20`, rows grew `35 -> 41`, manual burden stayed `20 / 29.70s`, raw CAF exact.
 ### 32. Post-Segmentation Transcript Rebaseline v1 — `done`
 `REBASELINE_ESTABLISHED`: 6/6 sessions, 4 strict + 2 provisional, exact words/roles/timestamps/fallback.
-Current unknown is `8.4747%` seconds / `3.7874%` words; 4 gaps / `1.223687s`; replay byte-exact.
+Frozen baseline: unknown `8.4747%` seconds / `3.7874%` words; 4 gaps / `1.223687s`; replay byte-exact.
 ### 33. Capture Continuity Loss Closure v1 — `done`
 `EVIDENCE_BOUND`: fixed `500ms` pause и redundant stop удалены, concurrent signals соединяются в
 один restart. Software idle `2.362ms`; source gap `0.468729s`; soak `600.434s` без gaps. Native loss и disclaimer блокируют ложную completeness.
@@ -279,21 +250,44 @@ evidence подтвердил только 10 слов / `4.682812s`. Held-out �
 R1-R4/R6 исправляют publication/review без пересчёта ASR: remote-only compatibility,
 frozen eligibility, области решения, provenance, bounded cancellation и единый snapshot очереди.
 Три cached replay сохранили текст и raw: [план](../project/2026-09-30-transcript-reliability-repair-plan.md), [проверки](../testing/2026-09-30-review-safe-handoff.md).
-### 39. Bounded Evidence Compute v1: `current`
-Selected read view покрывает strict/provisional/fallback: полная очередь и проверенные/приблизительные времена. Внешний ASR observer разделяет primary/current/shadow activity, не меняя producer и не выдавая наблюдения за точные timings модели.
-Cache candidate-only: три finalization прошли в пределах 30s, шесть canary дают один decode на пару, но это не full-session speedup. Raw отсутствует для 11/12 прежних Echo sessions.
-Далее: replacement corpus и producer qualification; отдельно word-ownership и long-remote/cluster-purity с независимыми эталонами. Нынешние warnings не закрывают эти задачи.
-### 40. Human-Reviewed Lexical Seed v1 — `blocked`
-Две реальные встречи, 24 primary + 4 repeats; `REVIEW_REQUIRED` (`0/28`), machine/cloud — только диагностика.
-### 41. Session-Scoped Lexical Context v1 — `blocked`
-Короткий context конкретной встречи; broad prompt запрещён, нужны WER/CER и conservation gates.
-### 42. Speaker-Resolved Transcript Terminal Gate v1 — `blocked`
-`READY` требует pass всех восьми ворот; одна ось не компенсирует другую.
-## Закрытые И Отложенные Треки
-- Local mic multi-speaker diarization и тяжёлый local ASR validator открываются после terminal gate
-  только при реальном сценарии и размеченном evidence.
-- Пред-ASR separation, live promotion и cross-session identity закрыты до нового evidence; notes,
-  cloud, external writes и UI optional.
+### 39. Publication & Storage Reliability v1: `done`
+[Проверки](../project/2026-12-21-publication-storage.md): локальная совместимость без
+ослабления строгого выбора, проверяемая история и ограниченная архивация через 48 ч.
+При достаточном резерве запись не ждёт обхода хранилища.
+
+### 40. Adaptive Reference Alignment v1: `current`
+При сдвиге с 85,5 до 89,8 мс локальная корреляция выросла с 0,170 до 0,701.
+Проверить изменение задержки во времени на двух декабрьских примерах, чистых локальных
+контролях и контролируемом double-talk. Не считать корреляцию доказательством отсутствия Me.
+Условия продвижения задать до проверки отложенного набора. До этого сохранить прежний fallback.
+
+### 41. Bounded Evidence Compute v1: `next`
+Новый воспроизводимый корпус обязателен: нет raw для 11/12 прежних примеров Echo.
+Разделить ожидание очереди, запуски модели и время до первого атрибутированного текста.
+Повторный PCM даёт возможность reuse, но не доказывает ускорение. Не увеличивать лимит потоков.
+[Кэш](../testing/2026-10-05-review-accounting-and-cache.md) остаётся экспериментальным.
+
+### 42. Modern Remote Diarization v1: `later`
+Сравнить Coverage v3 с локальной альтернативой на одинаковых словах и размеченных голосах.
+Измерять DER/JER, ошибки редких голосов, ложные назначения, смешение и стоимость отдельно.
+
+### 43. Local ASR Engine Comparison v1: `later`
+Сравнить whisper.cpp с локальными альтернативами для русского языка. Измерять WER/CER,
+границы, атрибуцию, стоимость и время до текста на одинаковом оборудовании и входе.
+Без достаточного эталона не делать выводов о превосходстве модели.
+
+### 44. Human-Reviewed Lexical Seed v1: `blocked`
+Две встречи, 24 основных фрагмента и 4 повтора. Машинная расшифровка не заменяет прямые ответы.
+### 45. Session-Scoped Lexical Context v1: `blocked`
+Короткий контекст конкретной встречи требует прямого эталона и проверки на нескольких сессиях.
+### 46. Speaker-Resolved Transcript Terminal Gate v1: `blocked`
+`READY` требует прохождения всех восьми проверок на едином корпусе без усреднения.
+
+## Границы
+- Производственная политика Echo остаётся прежней. Локальная задержка и нейросетевое разделение
+  источников проверяются отдельно. Без новых свидетельств присутствия Me второй трек закрыт.
+- Local mic multi-speaker требует реального сценария и разметки. Live promotion, межсессионная
+  идентификация, облако, UI и производные заметки не входят в этот маршрут.
 ## Ворота Продвижения
 Каждая гипотеза замораживает inputs и проверяет replay, integrity, fallback и non-regression; слабые интервалы остаются `unknown`.
 ## Проверка Плана

@@ -1,9 +1,10 @@
 # Documentation Index
 
-Current repair: [Transcript reliability repair plan, 2026-09-30](project/2026-09-30-transcript-reliability-repair-plan.md).
-Its first package, Review-Safe Attributed Handoff v1, is complete; the current frontier is
-Bounded Evidence Compute v1. See [verification and remaining bounds](testing/2026-09-30-review-safe-handoff.md).
-Latest checkpoint: [interval evidence, lightweight finalization and shared listening](project/2026-10-06-transcript-evidence-repair.md).
+Current goal: [Adaptive Reference Alignment v1](project/current-goal.md).
+Next: qualify bounded ASR compute. Previous: [Publication & Storage Reliability v1](project/2026-12-21-publication-storage.md).
+The [previous handoff checks](testing/2026-09-30-review-safe-handoff.md) cover a narrower set of edits.
+October checkpoints: [interval checks and shared listening](project/2026-10-06-transcript-evidence-repair.md)
+and [word ownership and recovery](project/2026-10-13-word-ownership-and-recovery.md).
 
 Read in this order:
 
@@ -275,8 +276,8 @@ Speaker-Resolved Transcript Terminal Gate Instrumentation v1 is complete. Its ei
 10 fingerprint-bound sources are measurable. Speaker-Bounded Chronology Evidence Arbitration v1
 closed 38/52 rows / `255.97s`; completed Word-Level Chronology Localization v1 then closed 9/14 rows /
 `52.83s` and reduced the final chronology bound to 5 rows / `37.14s`.
-Publication and review burden pass; lexical accuracy remains blocked by the unchanged 0/28 human
-queue. Session-scoped context follows direct truth.
+Publication and review burden passed on that frozen evaluation, not on all subsequent meetings.
+Human review remains incomplete (8/28 on 2026-12-21). Session-scoped context requires direct truth.
 Before the rebaseline, Enrichment Transaction and Cache Coherence v1 closed stale-state risk:
 deferred profile changes now reconcile review history, speaker evidence, readiness and outcome, and
 identical stronger-audio clips reuse content-addressed local decodes.

@@ -1,6 +1,6 @@
 # Meeting Cheat Sheet
 
-Updated: 2026-08-20
+Updated: 2026-12-21
 
 ## Update A Packaged Release
 
@@ -103,6 +103,41 @@ murmurmark outcome "$SESSION"
 murmurmark transcript "$SESSION"
 murmurmark notes "$SESSION"
 cat "$(murmurmark transcript "$SESSION" --path-only)"
+After `ready` or `ready_with_review`, `meeting` automatically removes reproducible primary-ASR
+WAV windows, independently of export. The summary shows `working_set_cleanup`. This light cleanup
+keeps raw CAF, review audio, prepared inputs and ASR JSON caches; pins and `--keep-debug-artifacts`
+disable it. A busy processing lock or exhausted cleanup budget is harmless and may leave some files.
+Successful `finish` archival is broader and can delete raw only after 48 hours; see the
+[retention contract](../contracts/retention-policy.md). No extra cleanup commands are needed per meeting.
+
+Each new recording also attempts to archive eligible sessions at least 48 hours after capture ended, even
+with pending review and ample free space. Raw and derived audio are deleted; transcripts, JSON and
+review decisions stay. Pins and persisted `--keep-debug-artifacts` protect automatic cleanup.
+There is no timer: the next recording start triggers it. Busy work and a partial cleanup budget
+defer remaining sessions until a later start. Keep or pin audio needed for further development.
+
+Normally archiving starts after capture. Below minimum reserve recovery gets 15 seconds before
+the disk check is repeated. For slow starts compare `elapsed_sec.storage_preflight` and
+`elapsed_sec.capture_startup` in the meeting report. Inspect the last completed maintenance run:
+
+```bash
+jq '{created_at,status,elapsed_sec,budget_sec,candidate_session_count,checked:(.sessions|length),
+     blocked:[.sessions[]|select(.status=="blocked")|{session_id,blockers}]}' \
+  sessions/_reports/retention-compaction/recording_storage_preflight.json
+```
+
+A blocked archive is skipped on subsequent attempts until tracked inputs change or the retry
+delay expires. Inspect `recording_storage_queue.json` in the same directory for the cursor.
+Never bypass a stale publication check by deleting audio.
+
+To inspect a preserved provisional version after a software change:
+`murmurmark transcript "$SESSION" --historical --cat`. The generation digest is on stderr.
+Add `--generation SHA256` for a specific saved receipt. This does not select or export it.
+
+For existing archives, `murmurmark retention maintain plan archive` lists totals without writing.
+Use `murmurmark retention maintain apply archive` to compress large JSON diagnostics without
+changing the paths or bytes of transcripts or deleting additional audio.
+
 ```
 
 ## Low-Level Recovery

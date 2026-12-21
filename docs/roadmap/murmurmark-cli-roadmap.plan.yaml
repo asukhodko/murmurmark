@@ -13,7 +13,7 @@ statuses:
     label: "В работе"
     color: "#0ea5e9"
   next:
-    label: "Следующая разблокированная цель"
+    label: "Следующий приоритет"
     color: "#f59e0b"
   later:
     label: "Зависимый этап"
@@ -39,8 +39,8 @@ nodes:
       authoritative. Текущий North Star: одной командой получить максимально надёжный transcript,
       сохранить слова/порядок/роли и разделить remote-участников по голосу внутри сессии, оставляя
       слабые места явным unknown. Notes, summaries, retrieval и work proposals являются optional
-      derivatives. Pre-ASR audio plateau остаётся обязательным quality boundary и открывается снова
-      лишь при новом независимом Target-Me presence evidence. В работе одновременно может быть
+      derivatives. Декабрьские измерения открывают проверку локальной задержки опорного сигнала,
+      но не доказывают отсутствие Me и не меняют production Echo. В работе одновременно может быть
       только одна исполнимая цель.
       Подробная история экспериментов сохранена в
       docs/history/murmurmark-cli-roadmap-through-2026-07-19.plan.yaml.
@@ -881,12 +881,38 @@ nodes:
       fingerprint-bound очередь с sum/union/unknown. Три cached replay сохраняют raw и основной
       текст; coverage 84.97%, 91.67%, 49.54% не является accuracy. Выпускные проверки пройдены.
 
+  product-publication-storage-reliability-v1:
+    title: "Publication & Storage Reliability v1"
+    kind: task
+    parent: murmurmark-cli
+    deps: [product-review-safe-attributed-handoff-v1]
+    status: done
+    effort: 8
+    notes: |
+      В двух изолированных проверках сохранены 3167/3167 и 4294/4295 ранее атрибутированных
+      слов. Восемь исторических пар читаются отдельно; строгие проверки и export без изменений.
+      При достаточном резерве запись не ждёт архивации. Один отказ не заблокировал 21 сессию
+      в синтетической очереди. Окно 48 ч сохранено. См. docs/project/2026-12-21-publication-storage.md.
+
+  quality-adaptive-reference-alignment-v1:
+    title: "Adaptive Reference Alignment v1"
+    kind: task
+    parent: murmurmark-cli
+    deps: [product-publication-storage-reliability-v1, quality-pre-asr-target-me-isolation-limit-v1]
+    status: current
+    effort: 8
+    notes: |
+      Сравнить постоянную и локальную задержку перед FIR на двух декабрьских примерах,
+      тихих отрицательных контролях и раздельных train/dev/hard записях. Измерить остаток
+      remote, сохранение коротких Me и double-talk и стоимость. Корреляция не доказывает
+      отсутствие локальной речи. Нужен независимый контроль перед PROMOTE; иначе точный fallback.
+
   quality-bounded-evidence-compute-v1:
     title: "Bounded Evidence Compute v1"
     kind: task
     parent: murmurmark-cli
-    deps: [product-review-safe-attributed-handoff-v1]
-    status: current
+    deps: [quality-adaptive-reference-alignment-v1]
+    status: next
     effort: 8
     notes: |
       Candidate exact-PCM cache проверен на конкуренцию, atomic publication, отмену и invalidation,
@@ -913,18 +939,60 @@ nodes:
       approximate parent ranges/intersections. Frozen selector и ASR не меняются. Внешний observer
       разделяет primary/current/shadow activity windows, но не измеряет точные decodes/cache hits.
       Production cache и word-bounded selection по-прежнему требуют отдельной квалификации.
+      Checkpoints 7–13 октября описывают локальные опыты, не состав декабрьской поставки.
+      Checkpoint 2026-10-07: short-Me shared-remote keep veto, prepared-only suggested apply с
+      content binding и бюджетным резервом, честные preview/actual counts и отдельные run records
+      stronger-audio judge. Replay 49 saved canonical rows: один keep -> needs_review, остальных
+      изменений нет, raw/ASR/текст сохранены. Primary/micro exact counters и cache, independent word
+      ownership и cluster purity не объявлены закрытыми. План: docs/project/2026-10-07-review-safety-and-budget.md.
+      Checkpoint 2026-10-12: bounded provisional windows для длинных remote-реплик, abstention при
+      конфликте/неоднородных образцах, cached-only без нового inference. Общий PCM не считается
+      независимой raw/filtered поддержкой Me. Consumer replay проверяет перенос относительных
+      decode timestamps. Frozen ASR и strict speaker gates не меняются; producer qualification
+      и independent voice truth остаются необходимыми. План: docs/project/2026-10-12-bounded-voice-and-compute-repair.md.
+      Checkpoint 2026-10-13: zero-duration review, standalone audio anchors, mixed-Me word spans без
+      automatic whole-turn drop, reused-v3 voice audit без изменения labels, preview minimum 10s.
+      Cached word recovery — отдельный DO_NOT_PROMOTE-кандидат; candidate cache считает callback
+      invocations отдельно от неизвестных model calls. Notes исправляют границы слов и quoted agreement.
+      Frozen producer/selector неизменны, full-session speedup не доказан.
+      План: docs/project/2026-10-13-word-ownership-and-recovery.md.
+
+  quality-modern-remote-diarization-v1:
+    title: "Modern Remote Diarization v1"
+    kind: task
+    parent: murmurmark-cli
+    deps: [quality-bounded-evidence-compute-v1, quality-remote-speaker-coverage-v3]
+    status: later
+    effort: 8
+    notes: |
+      Сравнить локальную диаризацию с Coverage v3 при одинаковых словах и аудио.
+      Отдельно измерять ошибки границ, смешение кластеров, редкие голоса, overlap,
+      ложное присвоение unknown и время. Рост покрытия сам по себе не даёт PROMOTE.
+
+  quality-asr-engine-comparison-v1:
+    title: "Local ASR Engine Comparison v1"
+    kind: task
+    parent: murmurmark-cli
+    deps: [quality-modern-remote-diarization-v1]
+    status: later
+    effort: 8
+    notes: |
+      Сравнить whisper.cpp и локальные альтернативы для русского языка при одинаковом
+      ресурсном профиле. Учитывать стоимость, время до атрибутированного текста, границы
+      слов, роли и качество по ручному эталону. Без эталона допустим только замер скорости
+      и сохранности, не вывод о точности и не замена production ASR.
 
   quality-human-reviewed-lexical-seed-v1:
     title: "Human-Reviewed Lexical Seed v1"
     kind: task
     parent: murmurmark-cli
-    deps: [quality-word-level-chronology-localization-v1, quality-bounded-evidence-compute-v1]
+    deps: [quality-word-level-chronology-localization-v1]
     status: blocked
     effort: 8
     notes: |
       Fingerprint-bound очередь заморожена из двух реальных встреч: 1x1/group, Me/remote,
       headphones_or_low_leak/speaker_playback. Материализованы 24 primary intervals и четыре blind
-      repeats; текущий результат REVIEW_REQUIRED, 0/28. Следующий шаг — прямая human truth для
+      repeats; на 21 декабря REVIEW_REQUIRED, 8/28. Осталось 20 прямых ответов для
       WER/CER/domain terms. Machine agreement и cloud transcript не являются reference evidence;
       private text не попадает в tracked artifacts, production ASR не меняется.
 
@@ -932,7 +1000,7 @@ nodes:
     title: "Session-Scoped Lexical Context v1"
     kind: task
     parent: murmurmark-cli
-    deps: [quality-human-reviewed-lexical-seed-v1]
+    deps: [quality-human-reviewed-lexical-seed-v1, quality-asr-engine-comparison-v1]
     status: blocked
     effort: 10
     notes: |
@@ -948,7 +1016,7 @@ nodes:
     status: blocked
     effort: 10
     notes: |
-      Определить завершённость North Star через отдельные обязательные gates: durable capture,
+      Перепроверить на едином зафиксированном корпусе отдельные обязательные gates: durable capture,
       Target-Me preservation, words, chronology, roles, remote speaker attribution, explicit unknown,
       bounded review burden и exact fallback. Запрещён единый усреднённый quality score.
 
@@ -977,13 +1045,16 @@ views:
     lanes:
       working:
         title: "Готовая основа"
-        nodes: [working-capabilities, corpus-regression, quality-transcript-perfection-corpus-v1, quality-residual-transcript-integrity-hardening-v1, quality-remote-speaker-boundary-minority-segmentation-v1, quality-post-segmentation-transcript-rebaseline-v1, quality-capture-continuity-loss-closure-v1, quality-remote-unknown-evidence-recovery-v1, product-speaker-resolved-transcript-terminal-gate-instrument-v1, quality-speaker-bounded-chronology-arbitration-v1, product-one-command-meeting-lifecycle-v1]
+        nodes: [working-capabilities, corpus-regression, quality-transcript-perfection-corpus-v1, quality-residual-transcript-integrity-hardening-v1, quality-remote-speaker-boundary-minority-segmentation-v1, quality-post-segmentation-transcript-rebaseline-v1, quality-capture-continuity-loss-closure-v1, quality-remote-unknown-evidence-recovery-v1, product-speaker-resolved-transcript-terminal-gate-instrument-v1, quality-speaker-bounded-chronology-arbitration-v1, product-one-command-meeting-lifecycle-v1, product-publication-storage-reliability-v1]
       current:
         title: "Единственная исполнимая цель"
-        nodes: [product-review-safe-attributed-handoff-v1]
+        nodes: [quality-adaptive-reference-alignment-v1]
       next:
-        title: "Следующий пакет после квалификации producer"
+        title: "Квалификация вычислений"
         nodes: [quality-bounded-evidence-compute-v1]
+      later:
+        title: "Голоса и движок ASR"
+        nodes: [quality-modern-remote-diarization-v1, quality-asr-engine-comparison-v1]
       blocked:
         title: "Зависит от direct truth"
         nodes: [quality-human-reviewed-lexical-seed-v1, quality-session-scoped-lexical-context-v1, product-speaker-resolved-transcript-terminal-gate-v1]
@@ -1052,14 +1123,23 @@ views:
           - quality-speaker-bounded-chronology-arbitration-v1
           - quality-word-level-chronology-localization-v1
           - product-review-safe-attributed-handoff-v1
+          - product-publication-storage-reliability-v1
+          - quality-adaptive-reference-alignment-v1
           - quality-bounded-evidence-compute-v1
-          - quality-human-reviewed-lexical-seed-v1
+          - quality-modern-remote-diarization-v1
+          - quality-asr-engine-comparison-v1
           - quality-session-scoped-lexical-context-v1
           - product-speaker-resolved-transcript-terminal-gate-v1
+      external:
+        title: "Независимая ручная разметка"
+        nodes: [quality-human-reviewed-lexical-seed-v1]
 
   echo-frontier:
     title: "Пред-ASR отделение Me от remote"
     lanes:
+      current:
+        title: "Проверка задержки без изменения production"
+        nodes: [quality-adaptive-reference-alignment-v1]
       evidence:
         title: "Доказанная база"
         nodes:
@@ -1095,8 +1175,11 @@ views:
         title: "Доказанная speaker evidence"
         nodes: [research-remote-diarization, research-rich-transcript, quality-remote-speaker-diarization-v2]
       current:
-        title: "Review-safe attributed handoff"
-        nodes: [product-review-safe-attributed-handoff-v1, quality-bounded-evidence-compute-v1]
+        title: "Локальная задержка"
+        nodes: [quality-adaptive-reference-alignment-v1]
+      planned:
+        title: "Стоимость, голоса и точность слов"
+        nodes: [quality-bounded-evidence-compute-v1, quality-modern-remote-diarization-v1, quality-asr-engine-comparison-v1]
       unknown:
         title: "Доказанный attribution bound"
         nodes: [quality-capture-continuity-loss-closure-v1, quality-remote-unknown-evidence-recovery-v1]
@@ -1179,7 +1262,11 @@ views:
           - quality-speaker-bounded-chronology-arbitration-v1
           - quality-word-level-chronology-localization-v1
           - product-review-safe-attributed-handoff-v1
+          - product-publication-storage-reliability-v1
+          - quality-adaptive-reference-alignment-v1
           - quality-bounded-evidence-compute-v1
+          - quality-modern-remote-diarization-v1
+          - quality-asr-engine-comparison-v1
           - quality-human-reviewed-lexical-seed-v1
           - quality-session-scoped-lexical-context-v1
           - product-speaker-resolved-transcript-terminal-gate-v1
@@ -1189,8 +1276,8 @@ x:
   exec:
     program:
       nearest_goal: >-
-        Bounded Evidence Compute v1: квалифицировать новый воспроизводимый корпус для изменения frozen ASR producer, подключить session-local exact-PCM micro-ASR cache без смешения provenance current/shadow, обеспечить отменяемые lock/decode и атомарную публикацию; измерить cold/warm время, новые decodes и время до атрибутированного текста при неизменном resource profile, сохранить все conservation/fallback gates, raw и основной текст; при недостатке evidence оставить production неизменным с точным DO_NOT_PROMOTE, обновить документацию и планы, завершить этап коммитом и push.
-      success_by_next_sync: "Зафиксирован новый qualification corpus; cache candidate проверен с реальным decode при неизменных входах и ресурсах, production promotion только после сохранения всех gates."
+        Adaptive Reference Alignment v1: проверить на изолированных записях, снижает ли локальная оценка задержки перед FIR остаток remote в mic без потери коротких Me и одновременной речи. Сравнить с фиксированной задержкой и сохранить прежнюю обработку при недостатке доказательств.
+      success_by_next_sync: "Зафиксировать контрольные интервалы, baseline и критерии до сравнения на отложенных данных."
     defaults:
       status_progress:
         done: 1.0
@@ -1211,13 +1298,13 @@ x:
           sync_note: "Durable capture, one-command lifecycle и batch transcript работают; stronger-audio v0.3 сохраняет canonical evidence и безопасно возобновляется после interruption."
           next_sync_goal: "Сохранять baseline и frozen corpus неизменными."
       current-quality:
-        title: "Bounded Evidence Compute v1"
-        scope_nodes: [quality-bounded-evidence-compute-v1]
+        title: "Adaptive Reference Alignment v1"
+        scope_nodes: [quality-adaptive-reference-alignment-v1]
         kind: main
         mgmt:
           health: yellow
-          sync_note: "Первый пакет R1-R4/R6 завершён и проверен на трёх сессиях. Cache helper остаётся candidate-only; старый qualification corpus неполон."
-          next_sync_goal: "Заморозить новый корпус и квалифицировать producer; не менять policy SHA без доказательств и не обещать production speedup по synthetic tests."
+          sync_note: "Изменение локальной корреляции требует проверки на речи и отрицательных контролях."
+          next_sync_goal: "Измерить сдвиг, остаток remote и сохранность короткой локальной речи на одинаковых входах."
       dependent-path:
         title: "Сходимость транскрибации"
         scope_nodes:
@@ -1256,7 +1343,11 @@ x:
           - product-speaker-resolved-transcript-terminal-gate-instrument-v1
           - quality-speaker-bounded-chronology-arbitration-v1
           - quality-word-level-chronology-localization-v1
+          - product-review-safe-attributed-handoff-v1
+          - quality-adaptive-reference-alignment-v1
           - quality-bounded-evidence-compute-v1
+          - quality-modern-remote-diarization-v1
+          - quality-asr-engine-comparison-v1
           - quality-human-reviewed-lexical-seed-v1
           - quality-session-scoped-lexical-context-v1
           - product-speaker-resolved-transcript-terminal-gate-v1
@@ -1264,7 +1355,7 @@ x:
         mgmt:
           health: yellow
           sync_note: "Terminal instrument отделяет независимые blockers; word-level localization сократил chronology-ось до 37.14s без transcript mutation."
-          next_sync_goal: "Закрывать оставшиеся evidence axes независимо; lexical context ждёт 28 human answers."
+          next_sync_goal: "Проверить локальную задержку до квалификации ASR-кэша; отдельно остаются 20 ответов для lexical seed."
     edges:
       - from: working-now
         to: current-quality

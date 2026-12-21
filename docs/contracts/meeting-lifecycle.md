@@ -2,7 +2,14 @@
 
 Status: stable v1
 
-Updated: 2026-09-25
+Updated: 2026-12-21
+
+Provisional attribution may run a separate short-window voice check for long remote turns,
+bounded to 30s within the inherited deadline. It only reuses existing anonymous voice labels,
+requires unanimous windows and retains ambiguous turns as unknown. Finalization remains
+cached-only: it may reuse fingerprint-bound completed turns, but never starts this worker.
+Strict speaker publication, text, roles, source timestamps and review decisions are unchanged.
+See [the repair contract](../project/2026-10-12-bounded-voice-and-compute-repair.md).
 
 ## Purpose
 
@@ -25,6 +32,14 @@ parent starts the lifecycle supervisor. This process boundary prevents a stopped
 ReplayKit XPC connection from surviving throughout a long ASR run and interfering with the next
 meeting.
 
+The recording child measures disk preflight separately. Above the minimum reserve the
+[archive worker](retention-policy.md) starts only after capture. In `elapsed_sec`,
+`storage_preflight` precedes `capture_startup` (preparation through stream readiness).
+The stream start itself already counts toward capture duration. `capture_finalize` subtracts
+storage, pre-stream preparation and capture duration from child runtime. It is an estimate,
+especially for older recordings without startup events. Processing has its own action timings.
+Do not treat the output directory timestamp as the start of recorded audio.
+
 ## Safety Boundary
 
 - Raw `audio/mic/*.caf` and `audio/remote/*.caf` are the source of truth.
@@ -46,9 +61,8 @@ meeting.
   and `--allow-partial` are never added automatically.
 - Suggested review may apply only decisions already accepted by the existing conservative review
   gates. Unknown and conflicting rows remain open.
-- Export runs only when `outcome.json.summary.can_export` is true. Raw deletion is never applied.
-  A successful guarded export compacts rebuildable media under `derived/` unless the lifecycle was
-  started with `--keep-debug-artifacts`.
+- Export runs only when `outcome.json.summary.can_export` is true. Successful export cannot
+  shorten the 48-hour raw-audio retention window.
 - Live Shadow is optional and advisory. It cannot replace the batch transcript or alter this gate.
 
 ## Commands
@@ -130,8 +144,13 @@ Conditional actions are chosen from structured JSON:
 - suggested preview is used only for a review gate;
 - suggested apply is used only when `suggested_closure_auto_rows > 0`;
 - `finish` is used only when the outcome explicitly allows export.
-- `finish` applies derived-media compaction only after that guarded export succeeds. Compaction is
-  fail-open and cannot change raw CAF or the exported bundle.
+- `finish` defers audio archival until both successful export and 48 hours after capture end. Compaction is
+  fail-open; its `transcript_only` archive may delete raw CAF, but never the exported bundle.
+- At terminal success, separate lightweight cleanup removes only reproducible primary-ASR WAV
+  windows, even for `ready_with_review`. Raw, review audio, prepared inputs and inference caches
+  stay intact; pins/debug/active work are protected. See [retention](retention-policy.md).
+- At a subsequent recording start, unpinned non-debug sessions with transcripts are archived after
+  48 hours, including raw, even with pending review. No background timer is installed.
 - `refresh_final_state` has a separate 30-second cap. It verifies existing speaker selection and
   can publish compatible cached provisional evidence, without speaker inference or review application.
   Unfinished enrichment stays visible as optional pending work; only authoritative pipeline failure
@@ -252,6 +271,7 @@ The final report contains:
   handoff;
 - `manual_decisions`: at most 100 bounded items with interval, role, reason and allowed decisions,
   without transcript text. When the current reviewed profile and review progress prove complete
+- lightweight working-set cleanup status, reclaimed bytes and elapsed time;
   coverage, the list is empty even if conservative `quality.needs_review` flags remain;
   `residual_quality_flag_count` keeps that uncertainty visible;
 - `next`: `complete`, an allowlisted command, `human_decision_required`, or a hard failure reason.

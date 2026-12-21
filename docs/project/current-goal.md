@@ -1,47 +1,84 @@
 # Current Goal
 
-Updated: 2026-10-06
+Updated: 2026-12-21
 
-This document expands the single executable goal from
-`docs/roadmap/murmurmark-cli-roadmap.plan.yaml`.
+This document expands the single executable goal from `docs/roadmap/murmurmark-cli-roadmap.plan.yaml`.
 `scripts/check-planning-consistency.py` keeps the README, roadmap and OpsKarta wording aligned.
 
-## Bounded Evidence Compute v1
+## Adaptive Reference Alignment v1
 
-OpsKarta nearest goal: Bounded Evidence Compute v1: квалифицировать новый воспроизводимый корпус для изменения frozen ASR producer, подключить session-local exact-PCM micro-ASR cache без смешения provenance current/shadow, обеспечить отменяемые lock/decode и атомарную публикацию; измерить cold/warm время, новые decodes и время до атрибутированного текста при неизменном resource profile, сохранить все conservation/fallback gates, raw и основной текст; при недостатке evidence оставить production неизменным с точным DO_NOT_PROMOTE, обновить документацию и планы, завершить этап коммитом и push.
+OpsKarta nearest goal: Adaptive Reference Alignment v1: проверить на изолированных записях, снижает ли локальная оценка задержки перед FIR остаток remote в mic без потери коротких Me и одновременной речи. Сравнить с фиксированной задержкой и сохранить прежнюю обработку при недостатке доказательств.
 
-## Why Now
+## Основание
 
-Первый пакет ремонта publication/review готов. Остаются повторные micro-ASR decodes и долгое
-ожидание результата. Candidate cache проверен отдельно, но не подключён к production. Raw
-недоступен для 11/12 прежних Echo v2.17 qualification sessions; прежний replay нельзя воспроизвести.
-Основания и границы R5: [план ремонта](2026-09-30-transcript-reliability-repair-plan.md).
+[Publication & Storage Reliability v1](2026-12-21-publication-storage.md) завершил проверку
+публикации и хранения. Отдельная проблема остаётся до ASR: на одном фрагменте смена
+сдвига с 85,5 до 89,8 мс повысила корреляцию с 0,170 до 0,701. Это основание измерить
+дрейф, а не доказательство утечки или отсутствия локального голоса.
 
-## Required Work
+## Порядок и критерии завершения
 
-1. Зафиксировать доступный новый корпус, baseline outputs, модели, runtime и ресурсные настройки.
-2. Квалифицировать изменение producer с сохранением всех действующих conservation/fallback gates.
-3. Подключить общий session-local cache для точных PCM/config, сохраняя provenance потребителей.
-4. Проверить cold/warm, force, concurrent requests, отмену, corrupt entries и перенос timestamps.
-5. Измерить новые decodes, время до текста и полный lifecycle; выпустить результат без смены profile.
+1. Зафиксировать версии, SHA-256 исходных дорожек и параметры действующей схемы.
+   Декабрьские записи 10-го и 21-го использовать только на копиях. Взять раздельные
+   train/dev/hard-контроли из закреплённой лаборатории, включая тишину, remote-only,
+   чистый Me, короткие ответы и double-talk. Проверить доступность до запуска.
+2. Сравнить постоянную задержку с локальной до FIR на одинаковом PCM. Заранее определить
+   пороги доверия, допустимые скачки, метрики, бюджет времени и критерии отказа.
+   При тишине, неоднозначности или слабой опоре оставлять действующий вариант.
+3. На отложенных данных измерить остаток remote, искажения Me, потерю коротких ответов,
+   одновременную речь, стабильность задержки и стоимость. Разделить эффект на сигнале и
+   качество слов. Нельзя автоматически удалять слова по корреляции или совпадению текста.
+4. Выпустить воспроизводимый отчёт с решением PROMOTE только при независимом подтверждении
+   выигрыша и сохранности локальной речи. Иначе DO_NOT_PROMOTE с измеренным пределом.
+   До решения основной путь не менять. Сохранить capture, ASR, модели, публикацию,
+   профили ресурсов, live, review и закрепления. Не запрашивать новые записи без основания.
+5. Регрессии, scripts/check.sh, чистая копия, сверка документации и официальная валидация
+   OpsKarta. Отделить приватные артефакты и несвязанные изменения. Проверить удалённый SHA.
 
-## Acceptance Gates
+## Следующие этапы
 
-1. Новые policy hashes допустимы только после воспроизводимой квалификации, не замены SHA на доверии.
-2. Для одного валидного ключа без force выполняется один успешный decode; replay не запускает модель.
-3. Ключ проверяет PCM, модель, executable, prompt/VAD и влияющие runtime settings; stale не переиспользуется.
-4. Отмена и испорченный cache не публикуют частичный результат, не теряют checkpoint и не оставляют workers.
-5. Слова, роли, порядок, качество, допустимая атрибуция и raw сохраняются; R1-R4/R6 не регрессируют.
-6. Есть cold/warm измерения на одинаковых входах и ресурсах, тесты, согласованные документы, commit/push.
-7. Недостаточный корпус означает явный DO_NOT_PROMOTE, а не ослабление gate или обещание ускорения.
+**Bounded Evidence Compute v1**: новый воспроизводимый корпус (нет raw у 11/12 старых
+Echo v2.17), повторная квалификация producer, один успешный decode на точный ключ PCM, модели,
+исполняемого файла, prompt/VAD и runtime без force. Проверить независимость current/shadow,
+перенос timestamps, конкуренцию, отмену, повреждения, атомарность, cold/warm время до
+атрибутированного текста и полный lifecycle при прежнем профиле. До этого кэш остаётся кандидатом.
+[Условия R5](2026-09-30-transcript-reliability-repair-plan.md) сохраняются, при нехватке
+доказательств результатом будет `DO_NOT_PROMOTE`.
 
-## Current Evidence
+## Предыдущие проверки
+
+27 октября: [пересмотр закреплений](../contracts/retention-policy.md#explicit-session-compaction)
+оставил 27 источников. Приватный отчёт: `sessions/_reports/private-pins/review-2026-10-27/report.json`.
+Закрепление материала не означает квалификацию корпуса.
+
+Записи за 7, 12 и 13 октября описывают локальную рабочую копию на те даты. Изменения
+preview/apply, аудиосудьи, кэшей и извлечения поручений не входят в декабрьскую поставку.
+
+Checkpoint 13 октября: [word ownership и recovery](2026-10-13-word-ownership-and-recovery.md)
+добавляет zero-duration review, отдельные audio anchors, word-span triage mixed Me, bounded audit
+для reused-v3 labels и минимальный бюджет preview. Recovery из cached word timestamps остаётся
+отдельным DO_NOT_PROMOTE-кандидатом без замены текста; candidate cache различает callback calls
+и неизвестное число model invocations. Frozen producer и strict selector неизменны. Этот ремонт
+не закрывает qualification goal и не доказывает ускорение production.
+
+Checkpoint 12 октября: [ограниченный оконный анализ](2026-10-12-bounded-voice-and-compute-repair.md)
+проверяет длинные remote-реплики для provisional read view, сохраняет unknown при конфликте и
+не меняет строгие cluster gates. Shared PCM не считается двумя независимыми micro-ASR голосами.
+Добавлен replay переноса слов/интервалов каждого потребителя exact-PCM cache. Frozen producer,
+его hashes и production cache не изменены; full-producer qualification остаётся открытой.
+
+Checkpoint 7 октября: [review safety и budget](2026-10-07-review-safety-and-budget.md) закрывают
+необоснованный auto-keep короткого Me при shared remote decode, отделяют preview от actual writes
+и используют подготовленный fingerprint-bound apply без повторной подготовки/нового judge inference.
+Резерв времени оставляет возможность применить решения; per-run ledger сохраняет реальные вызовы
+stronger-audio judge даже после cached-only refresh. На 49 сохранённых решениях трёх сессий изменилось
+только одно keep -> needs_review, raw/ASR/текст не изменены. Это не primary-ASR instrumentation,
+не доказательство слов/голосов и не завершение квалификации producer.
 
 Вечерний checkpoint 6 октября: [selected read-view repair](2026-10-06-selected-read-view-repair.md)
 доставляет полную текущую review-очередь и проверенные display times в default output, включая strict
 selection, без изменения frozen publisher. Добавлен внешний наблюдатель primary/current/shadow
-activity. Это не точные decode timings, не ускорение и не включение candidate cache. Ближайшая
-qualification task и её условия завершения остаются прежними.
+activity. Это не точные decode timings, не ускорение и не включение candidate cache.
 
 Checkpoint 6 октября: общий interval ownership check добавлен для обычных Me/remote кандидатов,
 в том числе с пустым `repair`. Подозрительная плотность после сужения попадает в publication и
@@ -88,71 +125,8 @@ fingerprint-bound очередь. Три cached replay дали coverage 84.97%,
 и изменения raw/основного текста. Coverage не является accuracy; quality/export gates сохранены.
 Выпускные проверки и ограничения: [отчёт](../testing/2026-09-30-review-safe-handoff.md).
 
-## Out Of Scope
-
-Capture, Echo Guard tuning, primary-ASR tuning, live promotion, cloud inference, voice-derived names,
-семантическая правка слов по догадке, суммаризация и снятие retention pins.
-
 ## Completed Checkpoint: Word-Level Chronology Localization v1
 
-Ниже сохранена постановка и результат завершённого этапа (`45f1785`). Это не текущая работа.
-
-Previous goal: Word-Level Chronology Localization v1: на замороженных 14 chronology rows /
-89.97s выполнить локальный второй проход faster-whisper large-v3 с word timestamps отдельно для
-mic-clean и remote, привязать слова к исходным utterance IDs и определить фактические речевые
-интервалы внутри широких ASR-сегментов; закрывать только доказанную последовательную границу,
-реальный double-talk или доказанный перенос remote leak/segmentation, а слабое или конфликтующее
-выравнивание оставить явным; не менять raw, ASR, текст, роли, опубликованные timestamps или selected
-transcripts; закрыть не менее 50% строк и секунд либо выпустить точный EVIDENCE_BOUND; встроить
-остаток в terminal gate, обновить тесты, документы и OpsKarta, затем закоммитить и отправить результат
-в origin/main.
-
-### Why Now
-
-Предыдущий слой сократил chronology blocker с 52 строк / `345.94s` до 14 / `89.97s`, но использовал
-таймкоды целых ASR-сегментов. Реальный пробный decode показал, что широкий overlap может содержать
-последовательную речь с паузой. Все нужные клипы и локальная модель уже доступны, ручная разметка и
-новая запись не требуются.
-
-### Required Work
-
-1. Заморозить upstream reports, residual rows, clips, model, policy и implementation по SHA-256.
-2. Получить offline word timestamps отдельно для `mic_clean` и `remote` с воспроизводимым кэшем.
-3. Выравнивать только содержательные слова исходных `Me`/remote utterances с независимыми дорожками.
-4. Закрывать только доказанные sequential boundary, independent double-talk и remote-only transfer.
-5. Оставлять missing, weak и conflicting alignment явным остатком.
-6. Передать Terminal Gate полный initial/upstream/word-level/final счётчик chronology seconds.
-7. Добавить CLI, fixture, stale-input, privacy, no-mutation и byte-exact replay checks.
-8. Согласовать README, contracts, runbook, roadmap и OpsKarta; выполнить полный набор проверок,
-   commit и push.
-
-### Acceptance Gates
-
-- все 14 строк имеют стабильный outcome и явную причину;
-- закрыто не менее 50% строк и секунд либо опубликован точный evidence bound;
-- ни один blocker не закрывается только по широкому segment timestamp или сходству дорожек;
-- отсутствие модели или артефакта оставляет строку открытой;
-- raw, ASR, текст, роли, timestamps и selected transcripts неизменны;
-- public artifacts не содержат session IDs, речь или абсолютные пути;
-- повторный запуск byte exact, Terminal Gate проверяет транзитивную provenance;
-- код, тесты, документы и планы находятся в `origin/main`.
-
-### Current Evidence
-
-Цель достигла `PROMOTE_WORD_LEVEL_CHRONOLOGY_LOCALIZATION_V1`. Закрыты 9/14 строк и `52.83s`:
-шесть последовательных границ, два double-talk и один remote-only перенос. Пять строк / `37.14s`
-остались `insufficient_word_alignment`. Общая chronology closure теперь `308.8/345.94s`.
-Terminal Gate читает 10 fingerprint-bound источников и остаётся `NOT_READY` с точным остатком.
-
-### Commands
-
-```bash
-murmurmark corpus chronology-localization-v1 status
-murmurmark corpus chronology-localization-v1 replay --write-snapshot
-murmurmark corpus terminal-gate-v1 status
-```
-
-### Out Of Scope
-
-Transcript mutation, retiming, role reassignment, capture/Echo/primary-ASR tuning, cloud inference,
-speaker naming, filling the Human-Reviewed Lexical Seed and summaries.
+Этап `45f1785` закрыл 9/14 строк и 52,83 с. Пять строк / 37,14 с остались открытыми.
+[Результаты](../testing/2026-08-21-word-level-chronology-localization-v1.md) и
+[команды проверки](../runbooks/word-level-chronology-localization-v1.md).

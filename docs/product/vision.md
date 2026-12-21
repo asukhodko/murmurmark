@@ -85,10 +85,10 @@ promotion gates. Disjoint Truth v2 and the cluster-purity audit then localized t
 defect: dominant clusters absorb short minority voices. The first frozen boundary candidate kept
 Coverage v3 after failing precision, speaker-count and minority-recall gates. Fresh rebaseline and
 capture closure then isolated the remaining explicit unknown. WavLM plus structural evidence safely
-recovered only 10/547 words and closed `EVIDENCE_BOUND`. The current step is a fingerprint-bound
-terminal-gate instrument; direct human lexical truth remains an explicit blocked input. Deferred
-enrichment now ends in one idempotent state-reconciliation transaction, so stale review or
-attribution reports cannot distort that comparison.
+recovered only 10/547 words and closed `EVIDENCE_BOUND`. The terminal-gate instrument is complete,
+but a pass on the frozen set does not guarantee coherent publication after later edits.
+The [current priority](../project/current-goal.md) is to evaluate local reference alignment before FIR
+without sacrificing short local answers or simultaneous speech.
 
 ## Core User Jobs
 
@@ -141,15 +141,18 @@ met, unless an explicit product decision changes the priority.
    separate gates from 10 fingerprint-bound sources without an aggregate score.
 8. **Speaker-Bounded Chronology Evidence Arbitration v1:** done; 38/52 rows and `255.97s` are
    closed by independent local evidence.
-9. **Word-Level Chronology Localization v1:** current and promoted; 9/14 residual rows and `52.83s`
+9. **Word-Level Chronology Localization v1:** complete and promoted; 9/14 residual rows and `52.83s`
    are closed from actual role-word spans, while 5 rows / `37.14s` remain explicit.
-10. **Human-Reviewed Lexical Seed v1:** blocked at 0/28 until direct text is entered; machine agreement
+10. **Publication & Storage Reliability v1:** completed; preserves supported labels and readable versions
+    without compromising safe archival. Then test reference alignment, bounded compute, remote
+    diarization and local ASR alternatives in [roadmap order](../roadmap/murmurmark-cli-roadmap.md).
+11. **Human-Reviewed Lexical Seed v1:** independently blocked on 20 remaining answers as of 2026-12-21; machine agreement
    remains diagnostic evidence only.
-11. **Session-Scoped Lexical Context v1:** compile a short topic-specific prompt or hotword set and
+12. **Session-Scoped Lexical Context v1:** compile a short topic-specific prompt or hotword set and
    promote it only after multi-session no-regression A/B. A broad static glossary is not an ASR prompt.
-12. **Speaker-Resolved Transcript Terminal Gate v1:** require every measured gate to pass before the
+13. **Speaker-Resolved Transcript Terminal Gate v1:** require every measured gate to pass before the
    product North Star is declared ready.
-13. **Local Mic Multi-Speaker Diarization v1:** a conditional branch opened only by a real
+14. **Local Mic Multi-Speaker Diarization v1:** a conditional branch opened only by a real
    multi-person local scenario and labelled corpus.
 
 ## Long-Term Direction

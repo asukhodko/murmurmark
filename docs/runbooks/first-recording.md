@@ -820,20 +820,21 @@ murmurmark finish "$SESSION"
 
 `--mic-backend voice-processing` and `--remote-backend audio-input` are experimental comparison modes. They are not the main product path and should not be used to judge the algorithmic subtraction problem unless the test explicitly says so.
 
-After a successful guarded export, `meeting`/`finish` compact the session to selected text and
-structured provenance. Raw CAF and rebuildable audio are deleted. Add `--keep-debug-artifacts` to
+After a successful guarded export, `meeting`/`finish` keep the selected text and structured
+provenance. Automatic audio archival still waits at least 48 hours. Add `--keep-debug-artifacts` to
 the original `meeting` command when raw capture, retranscription, preprocessing, audit, Live Shadow
 or candidate audio may still be needed.
 
-Recording startup now checks disk space automatically. Under 50 GiB or 10% free (whichever is
-smaller), it first clears rebuildable media from completed unpinned sessions older than two days;
-then it removes raw only from good, export-allowed outcomes. If the minimum reserve is still unmet,
-an explicitly reported emergency pass can remove raw from other completed old sessions with a
-selected transcript, just like the manual bulk `transcript_only` command. Sessions marked
-`--keep-debug-artifacts` are preserved. The low-space report is
-`sessions/_reports/retention-compaction/recording_storage_preflight.json`. If the minimum reserve
-cannot be restored, `meeting` stops before capture; inspect that report and free space deliberately.
-The ordinary command needs no extra cleanup flag.
+Each recording attempts to archive completed sessions at least 48 hours after capture ended once a
+nonempty selected transcript exists. Both derived and raw audio are deleted even with pending
+review and ample disk space. Text and JSON remain; audio cannot be recovered without a backup.
+Pinned, debug, recent, failed and active sessions are preserved. With enough space, maintenance
+starts after capture (up to 120 seconds). Only low reserve triggers synchronous recovery (15 seconds).
+Busy or blocked work is deferred; no timer is installed.
+The report is `sessions/_reports/retention-compaction/recording_storage_preflight.json`.
+If free space remains below 50 GiB or 10% (whichever is smaller), `meeting` stops before capture.
+The ordinary command needs no extra cleanup flag. Use `--keep-debug-artifacts` or a pin for audio
+that must survive automatic archival; see the [retention contract](../contracts/retention-policy.md).
 
 Older completed sessions can be compacted manually:
 

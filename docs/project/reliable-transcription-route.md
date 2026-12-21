@@ -2,8 +2,8 @@
 
 Status: active product route; durable capture, one-command processing, evidence handoff and guarded
 export are complete. Speaker-Preserving Neural Echo v2.17 is the compatible production pre-ASR
-plateau. The bounded pre-ASR frontier is complete after SepFormer stopped before dev on unreliable
-Target-Me presence evidence. Remote Speaker Coverage v3 is promoted with `93.9312%` attributable
+baseline. The neural separation experiment stopped before dev on unreliable Target-Me presence
+evidence. Local reference alignment is a separate, unqualified hypothesis. Remote Speaker Coverage v3 is promoted with `93.9312%` attributable
 remote speech, strong private-reference precision and exact v2-label/word conservation. Residual
 Evidence v4 closed with a measured `DO_NOT_PROMOTE`; Speaker-Resolved Transcript Default v1 is
 promoted. Lexical Accuracy Reference Corpus v1 closed `REFERENCE_INSUFFICIENT` after measuring the
@@ -38,12 +38,14 @@ closed `EVIDENCE_BOUND`. Speaker-Resolved Transcript Terminal Gate Instrumentati
 Speaker-Bounded Chronology Evidence Arbitration v1 then classified all 52 order rows, closed 38 /
 `255.97s` and left 14 / `89.97s` explicit. Word-Level Chronology Localization v1 then closed 9 more
 rows / `52.83s` from actual role-word spans, leaving 5 / `37.14s`. Human-Reviewed Lexical Seed
-remains blocked at 0/28.
-Notes and work proposals remain optional. Date: 2026-09-30
+remains blocked pending direct answers (8/28 as of 2026-12-21).
+Notes and work proposals remain optional.
 
 Completed repair: **Review-Safe Attributed Handoff v1** preserves compatible attribution through
 Me review, separates decision provenance/scope, bounds cancellation and reconciles queue snapshots.
-The current **Bounded Evidence Compute v1** package must qualify producer changes before enabling
+[Publication and storage](2026-12-21-publication-storage.md) now preserve compatible labels and
+separate startup from routine archival. After [local alignment](current-goal.md), **Bounded Evidence Compute v1**
+must qualify producer changes before enabling
 exact-PCM decode reuse. Its helper is tested but production ASR is unchanged; historical Echo
 corpus inputs are incomplete, so a new explicit qualification is required. See the
 [repair plan](2026-09-30-transcript-reliability-repair-plan.md).
@@ -151,7 +153,8 @@ honest:
 
 The main remaining blockers are consistent across recent sessions:
 
-- remote speech still leaks into `mic` and creates false `Me` fragments;
+- a shared evidence failure still blocks reuse; preserved labels do not certify identity;
+- a fixed delay can miss strong local correlation with remote; this is not proof of false `Me`;
 - long `Me` turns can cross remote turns and create chronology risk;
 - opening and boundary repair does not cover every short greeting/check phrase;
 - suggested review can reduce the queue, but not all rows are closable by current local evidence;
@@ -167,7 +170,7 @@ The completed live-recovery experiment is narrower and measurable:
   attempts time out fail-open;
 - final lag remains zero and normal preview remains disconnected.
 
-## Current Bounded Step
+## Completed Boundary Work
 
 Authoritative Transcript Boundary and Review Closure v1 is complete. Its frozen operational queue
 contained `337` rows / `1731.892s`; source ASR segments, speaker state, review audio and prior
@@ -515,21 +518,19 @@ source_audit_ids
 
 This is the flywheel: review burden produces the data needed to reduce future review burden.
 
-Residual Transcript Integrity Hardening v1 closed the mechanical text debt before the active
+Residual Transcript Integrity Hardening v1 closed the mechanical text debt before the subsequent
 speaker-boundary work. Its promoted isolated profile repaired 10 of 19 duplicate/repetition
 candidates on three sessions, left nine ambiguous rows explicit, preserved roles/timestamps/raw and
 is selected only while every source/output hash and the qualified algorithm hash remain current.
 
 ## Current Executable Goal
 
-```text
-Speaker-Resolved Transcript Terminal Gate Instrumentation v1: заморозить канонические reports и
-выдать восемь независимых product gates, отделив готовность измерителя от готовности продукта и
-запретив aggregate score или pass на stale evidence.
-```
+[Adaptive Reference Alignment v1](current-goal.md) compares local delay tracking with fixed delay
+before FIR. Protect local speech and double-talk; fall back on ambiguous evidence.
 
-The real result is `TERMINAL_GATE_INSTRUMENT_READY` and product `NOT_READY`: publication and review
-burden pass, five dimensions remain bounded, and lexical accuracy is blocked by 0/28 direct answers.
+The earlier frozen result was `TERMINAL_GATE_INSTRUMENT_READY` and product `NOT_READY`:
+publication and review burden passed on that set only. Five dimensions remained bounded and
+lexical accuracy is still blocked.
 The two chronology evidence layers now contribute initial `345.94s`, safely closed `308.8s` and
 remaining `37.14s` through separate fingerprint-bound sources.
 
@@ -551,13 +552,20 @@ Local mic multi-speaker остаётся условной веткой и отк
 3. **Speaker-Bounded Chronology Evidence Arbitration v1** is complete; 38/52 rows closed.
 4. **Word-Level Chronology Localization v1** is complete with a bound; 9/14 residual rows closed and 5 remain.
 5. **Review-Safe Attributed Handoff v1** is complete; compatible labels and honest review scope survive bounded follow-up.
-6. **Bounded Evidence Compute v1** is current; cache integration requires explicit producer requalification.
-7. **Human-Reviewed Lexical Seed v1** stays blocked at 0/28 direct answers.
-8. **Session-Scoped Lexical Context v1** stays blocked, then compiles only a compact meeting-specific prompt or hotword
+6. **Publication & Storage Reliability v1** is complete. Current and historical reads remain distinct.
+7. **Adaptive Reference Alignment v1** is current. Test a tracked local lag against the fixed delay,
+   including real short local answers, double-talk and negative controls. Preserve the baseline on uncertainty.
+8. **Bounded Evidence Compute v1** requires explicit producer requalification. Measure queue wait,
+   actual decodes and time to the first attributed text separately at the same resource limits.
+9. **Modern Remote Diarization v1** compares overlap, cluster purity, minority recall and false assignments.
+10. **Local ASR Engine Comparison v1** compares word accuracy and timing on identical inputs. Without
+    human references, throughput can be measured but accuracy cannot be claimed.
+11. **Human-Reviewed Lexical Seed v1** is independently resumable; machine agreement cannot fill its gaps.
+12. **Session-Scoped Lexical Context v1** stays blocked, then compiles only a compact meeting-specific prompt or hotword
    set and requires a frozen multi-session no-regression A/B.
-9. **Speaker-Resolved Transcript Terminal Gate v1** requires the North Star across capture, local
+13. **Speaker-Resolved Transcript Terminal Gate v1** requires the North Star across capture, local
    preservation, words, order, roles, anonymous speakers, explicit unknown and exact fallback.
-10. **Local Mic Multi-Speaker Diarization v1** and heavier local ASR validators remain conditional
+14. **Local Mic Multi-Speaker Diarization v1** and heavier local ASR validators remain conditional
    branches after the terminal gate and labelled evidence.
 
 ## Current Evidence Boundary

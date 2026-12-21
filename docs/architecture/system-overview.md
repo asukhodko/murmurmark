@@ -156,8 +156,8 @@ Disjoint Truth v2 completed 72 primary + 12 repeat decisions. Frozen ERes2NetV2 
 and lost two truth-v1 controls, so it closed `KEEP_COVERAGE_V3`. Cluster Purity Reference v1 then
 aligned `92.8157%` of a private independent-machine group reference and found 10 remote voices
 compressed into four acoustic clusters, weighted purity `0.898106` and minority recall `0`. It
-closed `ADVANCE_SEGMENTATION`. Current work improves label-independent boundaries and rare turns
-before identity assignment. A bounded post-ASR integrity layer separately removed 10 proven
+closed `ADVANCE_SEGMENTATION`. The subsequent boundary experiment retained Coverage v3.
+A bounded post-ASR integrity layer separately removed 10 proven
 duplicates/decoder repeats across three sessions while leaving nine ambiguous repetitions explicit;
 it preserves the aggregate text lineage consumed by speaker attribution. Applying review decisions
 now refreshes speaker selection, ignores cleanup-only harmful metrics on reviewed profiles and clears
@@ -166,9 +166,11 @@ requires a new frozen terminal set. Notes remain optional.
 
 The dependent route has completed boundary segmentation, fresh rebaseline, capture closure,
 remote unknown recovery and terminal-gate instrumentation. Speaker-Bounded Chronology Evidence
-Arbitration v1 is complete and Word-Level Chronology Localization v1 is current: together they
+Arbitration v1 and Word-Level Chronology Localization v1 are complete: together they
 reduced the measured chronology residual from `345.94s` to `37.14s`
-without changing a transcript. Human lexical truth remains a separate blocked input before
+without changing a transcript. [Publication & Storage Reliability v1](../project/2026-12-21-publication-storage.md)
+validates provisional evidence locally and separates routine archival from startup.
+Human lexical truth remains a separate blocked input before
 session-scoped context and the final product gate. The
 domain glossary is not currently compiled into ASR input; broad static prompts remain disabled.
 Local mic multi-speaker diarization and heavier local ASR validators are conditional later branches.

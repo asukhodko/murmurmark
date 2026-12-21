@@ -82,9 +82,8 @@ Review keep/drop of Me reuses compatible frozen remote evidence, including word-
 disclaimer-bearing provisional view. Ordinary `status`, `outcome` and `transcript --path-only` only
 verify published evidence; they never start a speaker model. Budget expiry checkpoints completed
 review work and is reported as deferred, not as an unexpected Python failure.
-Default reading views show the full review queue, including strict selections, with valid child times
-or approximate parent ranges/intersections. Missing times never become zero.
-Compatible v3 evidence survives review; preview limits never truncate queues or answer templates.
+Default reading views show the full queue, including strict selections, with valid child times or approximate parent ranges/intersections. Missing times never become zero; nonempty point intervals require review.
+Compatible v3 evidence survives review; preview limits never truncate queues or answer templates. Unplaced current questions get audio markers without invented speakers. Mixed Me/remote word overlaps cannot justify whole-turn deletion.
 See the [read-view contract](docs/contracts/transcript-publication-read-view.md) and [repair checkpoint](docs/project/2026-10-01-acoustic-publication-repair.md).
 Optional interruption preserves the transcript; resume retries deferred work. Reconciliation keeps
 compatible decisions, profile, speaker evidence and review queue consistent. Unsupported remote
@@ -233,9 +232,9 @@ murmurmark finish "$SESSION"
 Suggested review closes only rows supported by current local evidence. `review suggested apply`
 rebuilds the session-local queue for bounded passes, closing newly exposed safe rows in one command.
 It stops at a stable manual remainder; unresolved rows remain explicit. `finish` attempts guarded
-local export and writes retention recommendations. After a successful guarded export, `finish`
-compacts the session to the selected transcript, notes, verdict, review decisions and
-JSON/Markdown provenance. Raw CAF and rebuildable media are deleted. Use
+local export and writes retention recommendations. Automatic audio archival never deletes
+raw CAF within 48 hours of capture end. It keeps the selected transcript, notes, verdict,
+review decisions and JSON/Markdown provenance. Use
 `--keep-debug-artifacts` when the recording may be needed for retranscription, corpus work or
 audio-algorithm debugging. Low-level export and retention commands are documented in the
 [Retention Policy](docs/contracts/retention-policy.md).
@@ -249,7 +248,7 @@ Historical rows never count as current coverage. See [review evidence hardening]
 Review-safe publication retains compatible remote labels after Me-only review without expanding frozen eligibility.
 Text retention is not voice/lexical confirmation. Reports share a fingerprint-bound queue with sum, union and unknown durations; see [repair status](docs/testing/2026-09-30-review-safe-handoff.md).
 ### Compact Old Sessions
-Low disk space triggers guarded cleanup before capture; see the [Retention Policy](docs/contracts/retention-policy.md). To keep raw CAF but remove rebuildable media manually:
+`meeting` trims primary-ASR WAV windows after success. Each `record`/`meeting` attempts archival after capture starts (before only below minimum reserve). For eligible sessions after 48 hours: derived audio and raw CAF are deleted even with pending review and ample disk space. Pins/debug/active work remain protected; text and JSON stay. See [Retention Policy](docs/contracts/retention-policy.md). To compact manually while keeping raw CAF:
 ```bash
 murmurmark retention compact plan "$SESSION"
 murmurmark retention compact apply "$SESSION" --confirm-delete-derived-media
@@ -318,11 +317,8 @@ The normal pipeline applies this selector to the selected transcript. `status` a
 the profile, disclaimer and fallback reason. Reviewed names remain explicit session-local input;
 speaker-aware memory and notes are optional derivatives outside the critical product route.
 
-The terminal instrument keeps continuity, chronology, speaker-count truth, unknown duration and
-human-reviewed lexical accuracy as separate gates. **Review-Safe Attributed Handoff v1** is complete;
-the current qualification task is **Bounded Evidence Compute v1**.
-The [October 6 repair](docs/project/2026-10-06-transcript-evidence-repair.md) adds interval checks,
-cached finalization and shared listening. ASR cache and new word/speaker selection remain unpromoted.
+The [current goal](docs/project/current-goal.md) is **Adaptive Reference Alignment v1**. The [publication repair](docs/project/2026-12-21-publication-storage.md) retains compatible provisional labels. Use `murmurmark transcript "$SESSION" --historical --cat` for integrity-checked historical output only, never export.
+The [October 6 repair](docs/project/2026-10-06-transcript-evidence-repair.md) adds interval checks, cached finalization and shared listening. ASR cache and changes to word selection or strict speaker gates remain unpromoted.
 The [selected-view repair](docs/project/2026-10-06-selected-read-view-repair.md) also adds primary/current/shadow ASR activity observations, not exact decode timings.
 ```bash
 murmurmark corpus lexical-seed-v1 progress
@@ -334,11 +330,10 @@ Production keeps `prompt_file: null`: broad static context can bias recognition.
 Lexical Context may be promoted only after direct lexical truth and multi-session no-regression
 gates. The current critical path is:
 ```text
-bounded chronology/continuity evidence
-  -> review-safe attributed handoff
+adaptive reference alignment before ASR
   -> qualified bounded evidence compute
-  -> human-reviewed lexical truth
-  -> session-scoped lexical context
+  -> local diarization and ASR comparisons
+  -> session-scoped lexical context (also requires independent human lexical truth)
   -> speaker-resolved terminal gate
 ```
 Measured history and remaining bounds: [roadmap](docs/roadmap/murmurmark-cli-roadmap.md), [OpsKarta](docs/roadmap/murmurmark-cli-roadmap.plan.yaml).

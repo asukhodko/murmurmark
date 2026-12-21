@@ -96,8 +96,11 @@ CRITICAL_PATH = (
     "quality-speaker-bounded-chronology-arbitration-v1",
     "quality-word-level-chronology-localization-v1",
     "product-review-safe-attributed-handoff-v1",
+    "product-publication-storage-reliability-v1",
+    "quality-adaptive-reference-alignment-v1",
     "quality-bounded-evidence-compute-v1",
-    "quality-human-reviewed-lexical-seed-v1",
+    "quality-modern-remote-diarization-v1",
+    "quality-asr-engine-comparison-v1",
     "quality-session-scoped-lexical-context-v1",
     "product-speaker-resolved-transcript-terminal-gate-v1",
 )
@@ -176,7 +179,9 @@ def validate_statuses_and_goal(plan: dict) -> tuple[dict, str]:
     require(isinstance(statuses, dict), "plan.statuses must be a mapping")
     require(set(statuses) == EXPECTED_STATUSES, "plan status set does not match the planning contract")
     require(isinstance(nodes, dict) and nodes, "plan.nodes must be a non-empty mapping")
-    require(len(nodes) <= 66, f"active plan is too large: {len(nodes)} nodes, expected at most 66")
+    require(len(nodes) <= 70, f"active plan is too large: {len(nodes)} nodes, expected at most 70")
+    require(set(CRITICAL_PATH) <= nodes.keys(), "missing required critical-path stage")
+    require("quality-human-reviewed-lexical-seed-v1" in nodes, "missing independent lexical seed")
 
     current = [(node_id, node) for node_id, node in nodes.items() if node.get("status") == "current"]
     current_tasks = [(node_id, node) for node_id, node in current if node.get("kind") == "task"]
@@ -188,8 +193,20 @@ def validate_statuses_and_goal(plan: dict) -> tuple[dict, str]:
     program = plan.get("x", {}).get("exec", {}).get("program", {})
     nearest_goal = program.get("nearest_goal")
     require(isinstance(nearest_goal, str) and nearest_goal.strip(), "x.exec.program.nearest_goal is required")
-    current_title = current_tasks[0][1].get("title")
+    current_id, task = current_tasks[0]
+    current_title = task.get("title")
     require(nearest_goal.startswith(f"{current_title}:"), "nearest_goal must start with the current task title")
+    views = plan.get("views", {})
+    for view_id in ("near-term", "transcript-quality-chain"):
+        lanes = views.get(view_id, {}).get("lanes", {})
+        require(lanes.get("current", {}).get("nodes") == [current_id], f"{view_id} shows a stale goal")
+    current_block = plan["x"]["exec"].get("blocks", {}).get("current-quality", {})
+    require(
+        current_block.get("title") == current_title and current_block.get("scope_nodes") == [current_id],
+        "current-quality must describe the current executable goal",
+    )
+    upcoming = [key for key, node in nodes.items() if node.get("status") == "next"]
+    require(views["near-term"]["lanes"].get("next", {}).get("nodes") == upcoming, "stale next priority")
 
     texts = {
         "README": README_PATH.read_text(encoding="utf-8"),
@@ -208,7 +225,7 @@ def validate_statuses_and_goal(plan: dict) -> tuple[dict, str]:
     current_goal_value = " ".join(current_goal_match.group(1).split())
     require(current_goal_value == nearest_goal, "current-goal and x.exec.program.nearest_goal differ")
 
-    return nodes, current_tasks[0][0]
+    return nodes, current_id
 
 
 def validate_dependencies(nodes: dict, current_goal_id: str) -> None:
@@ -593,8 +610,13 @@ def validate_dependencies(nodes: dict, current_goal_id: str) -> None:
         "review-safe attributed handoff must remain a completed checkpoint",
     )
     require(
-        nodes["quality-bounded-evidence-compute-v1"].get("status") == "current",
-        "producer requalification must be the current executable goal",
+        nodes["product-publication-storage-reliability-v1"].get("status") == "done",
+        "publication and storage reliability must remain a completed checkpoint",
+    )
+    require(
+        nodes["quality-adaptive-reference-alignment-v1"].get("status") == "current"
+        and nodes["quality-bounded-evidence-compute-v1"].get("status") == "next",
+        "check reference alignment before producer requalification",
     )
     require(
         "quality-speaker-bounded-chronology-arbitration-v1"
@@ -606,12 +628,14 @@ def validate_dependencies(nodes: dict, current_goal_id: str) -> None:
         "human-reviewed lexical seed must remain an explicit external evidence blocker",
     )
     require(
-        "quality-word-level-chronology-localization-v1"
-        in nodes["quality-human-reviewed-lexical-seed-v1"].get("deps", []),
-        "human-reviewed lexical seed must follow word-level chronology localization",
+        nodes["quality-human-reviewed-lexical-seed-v1"].get("deps")
+        == ["quality-word-level-chronology-localization-v1"],
+        "human review follows chronology localization independently of producer work",
     )
     require(
-        nodes["quality-session-scoped-lexical-context-v1"].get("status") == "blocked",
+        nodes["quality-session-scoped-lexical-context-v1"].get("status") == "blocked"
+        and "quality-human-reviewed-lexical-seed-v1"
+        in nodes["quality-session-scoped-lexical-context-v1"].get("deps", []),
         "session-scoped lexical context must remain blocked on direct lexical truth",
     )
     require(
