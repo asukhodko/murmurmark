@@ -460,6 +460,9 @@ def run_supervisor(
             str(session),
             "--murmurmark-bin",
             str(fake),
+            # Two-second fixture recordings still need a realistic follow-up
+            # budget; dedicated budget tests override this below.
+            "--post-stop-budget-ratio", "100",
             *extra,
         ],
         cwd=root,
