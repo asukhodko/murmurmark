@@ -155,6 +155,23 @@ def main():
         assert "m" in turns[0]["overlapping_utterance_ids"]
         assert any(t["utterance_id"] == "m" for t in turns)
         assert damaged[0]["speaker_turns"][-1]["end"] == 26.
+        zero = deepcopy(rows)
+        zero[0]["speaker_turns"][0]["end"] = 10.
+        turns = V.project(zero, [], "current")
+        assert any(r["reason"] == "zero_duration_text_interval" for t in turns for r in t["review_reasons"])
+        unplaced = {"id": "island", "source_audit_id": "recall:1", "facet": "text", "reasons": ["local_recall"],
+                    "utterance_ids": ["candidate-not-in-transcript"], "interval": {"start": 16., "end": 16.5},
+                    "placement_state": "current_profile", "input_profile": "fixture"}
+        payload = {"basis": {"context": V.context(outcome), "speaker_resolution": outcome["speaker_resolution"]},
+                   "queue_state": "current", "questions": [unplaced], "unplaced_question_ids": ["island"],
+                   "display_turns": V.project(rows, [unplaced], "current")}
+        rendered = V.render(payload)
+        assert rendered.index("First.") < rendered.index("### Audio review ~00:16-00:16") < rendered.index("Local words.")
+        assert not any(r.get("question_id") == "island" for t in payload["display_turns"] for r in t["review_reasons"])
+        assert rendered.count('id="review-island"') == 1
+        for bounds in ({"start": float("nan"), "end": 17.}, {"start": 16., "end": 15.}, {}):
+            payload["questions"] = [{**unplaced, "interval": bounds}]
+            assert "### Audio review" not in V.render(payload)
         named = deepcopy(rows)
         named[0]["speaker_turns"][0]["speaker_label"] = "Confirmed Alias"
         assert V.project(named, [], "current")[0]["speaker_label"] == "Confirmed Alias"

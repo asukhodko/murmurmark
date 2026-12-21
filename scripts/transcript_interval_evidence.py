@@ -8,7 +8,7 @@ from typing import Any
 from micro_asr_evidence import MAX_UNSUPPORTED_CHARS_PER_SEC, normalize_text, target_ownership
 
 
-VERSION = "interval_ownership_v1"
+VERSION = "interval_ownership_v2"
 TOLERANCE_SEC = 0.250
 MIN_REVIEW_WORDS = 4
 MATERIAL_TRIM_FRACTION = 1 / 3
@@ -51,6 +51,15 @@ def assess_utterance(row: dict[str, Any]) -> dict[str, Any] | None:
     if not normalized:
         return None
     origin = provenance(row)
+    start, end = row.get("start"), row.get("end")
+    if (isinstance(start, (int, float)) and not isinstance(start, bool)
+            and isinstance(end, (int, float)) and not isinstance(end, bool)
+            and math.isfinite(start) and math.isfinite(end) and start == end >= 0):
+        return {"schema": "murmurmark.text_interval_evidence/v1", "version": VERSION,
+                "status": "needs_review", "reasons": ["zero_duration_text_interval"],
+                "provenance": origin, "word_bounded_support": False,
+                "word_count": len(normalized.split()), "scope": "text_time",
+                "automatic_edit_allowed": False}
     source, target = origin["source_interval"], origin["selected_interval"]
     if not source or not target:
         return None

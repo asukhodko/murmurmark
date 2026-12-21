@@ -167,8 +167,7 @@ def speaker_resolution(session: Path, selected_profile: Any) -> dict[str, Any]:
 
 
 def write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    transcript_read_view.atomic_write(path, (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode())
 
 
 def rel(path: Path, base: Path) -> str:
@@ -1342,12 +1341,12 @@ def main() -> int:
         },
         "outputs": outputs,
     }
-    write_json(out_dir / "outcome.json", payload)
     write_json(out_dir / "review_plan.json", review_plan)
-    (out_dir / "next_command.txt").write_text(next_command + "\n", encoding="utf-8")
-    (out_dir / "outcome.md").write_text(markdown(payload, review_plan), encoding="utf-8")
+    transcript_read_view.atomic_write(out_dir / "next_command.txt", (next_command + "\n").encode())
+    transcript_read_view.atomic_write(out_dir / "outcome.md", markdown(payload, review_plan).encode())
     run_manifest = build_run_manifest(session, pipeline_report, outcome, next_command)
     write_json(session / "derived/run/pipeline_run.json", run_manifest)
+    write_json(out_dir / "outcome.json", payload)
 
     if args.print_summary:
         print(f"outcome: {outcome}")

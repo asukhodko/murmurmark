@@ -76,6 +76,28 @@ def main() -> int:
     assert P.display_turns(nested)[0]["review_reasons"] == []
     assert P.display_turns(nested)[1]["review_reasons"][0]["reason"] == "turn_issue"
 
+    zero = deepcopy(rows[:1])
+    zero[0]["speaker_turns"][1]["start"] = 20.0
+    zero_before = deepcopy(zero)
+    projected = P.display_turns(zero)
+    assert all(t["time_basis"] == "parent_interval" for t in projected)
+    assert "zero_duration_text_interval" in {r["reason"] for r in projected[1]["review_reasons"]}
+    assert "".join(t["text"] for t in projected) == zero[0]["text"]
+    assert zero == zero_before
+    for role in ("me", "remote"):
+        point = [{"id": "point", "role": role, "start": 3., "end": 3., "text": "Several words."}]
+        view = P.display_turns(point)[0]
+        assert view["time_basis"] == "point_interval" and view["start"] == view["end"] == 3.
+        assert "~00:03" in "\n".join(P.render_body([view]))
+        valid = [{**point[0], "end": 3.1, "text": "Yes."}]
+        assert P.display_turns(valid)[0]["review_reasons"] == []
+    evidence = {"status": "checked", "utterances": {"point": {
+        "original_interval": {"start": 3., "end": 3.1}, "sound_not_before": 3.5,
+        "reason": "remote_timestamp_in_digital_silence"}}}
+    clamped = P.display_turns(valid, timing_evidence=evidence)[0]
+    assert clamped["time_basis"] == "point_interval"
+    assert "zero_duration_text_interval" in {r["reason"] for r in clamped["review_reasons"]}
+
     contextual = [{"id": "short", "role": "me", "text": "Several context words.", "start": 5.0, "end": 5.5,
                    "quality": {"needs_review": False, "repair": {"action": "micro_reasr", "micro_reasr": {
                        "status": "ok", "rows": [{"text": "Several context words.", "start_ms": 4000, "end_ms": 6500}]
@@ -103,6 +125,8 @@ def main() -> int:
     short = {"id": "short", "role": "me", "start": 0.0, "end": 0.4, "text": "Yes.",
              "source_start": 0.0, "source_end": 0.4}
     assert I.assess_utterance(short) is None
+    assert I.assess_utterance({**short, "start": 0.6, "end": 0.6})["reasons"] == ["zero_duration_text_interval"]
+    assert I.assess_utterance({**short, "start": 0.6, "end": 0.6, "text": ""}) is None
     assert I.assess_utterance({**short, "source_end": 0.6}) is None
     assert I.assess_utterance({**short, "source_end": 10.0}) is None
     assert I.assess_utterance({**narrowed[0], "start": 10.5, "text": "Several calm words."}) is None

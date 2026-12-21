@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,8 @@ DIRECTORY = Path("derived/transcript-rich/read-view-v1")
 PLAN = Path("derived/readiness/review-plan")
 STRICT = Path("derived/transcript-rich/speaker-resolved-default-v1/selection.json")
 PROVISIONAL = Path("derived/transcript-rich/speaker-resolved-default-v1/provisional/selection.json")
-DISPLAY_REASONS = {"speaker_turn_text_mismatch", "speaker_turn_time_conflict", "timestamp_unavailable"}
+DISPLAY_REASONS = {"speaker_turn_text_mismatch", "speaker_turn_time_conflict", "timestamp_unavailable",
+                   "zero_duration_text_interval", "reused_voice_window_conflict"}
 
 
 def read(path: Path) -> dict:
@@ -172,9 +174,35 @@ def render(payload: dict) -> str:
              f"> Attribution fallback reason: `{speaker.get('fallback_reason') or 'none'}`. Unknown labels do not identify one person.",
              f"> Additional checks: `{ctx['deferred_enrichment']}`. Attribution selection does not clear review gates.",
              f"> Review queue: `{payload['queue_state']}`; open questions: {len(payload['questions']) if payload['queue_state'] == 'current' else 'unknown'}.", ""]
+    if payload.get("local_projection"):
+        lines.extend(["> Provisional word-level reuse: only compatible labels were retained. "
+                      "Changed or ambiguous words may be unknown.", ""])
     if payload["unplaced_question_ids"]:
         lines.extend(["> Some open questions have no matching utterance in this view; see the complete Review Questions appendix.", ""])
-    lines.extend(publication.render_body(payload["display_turns"]))
+    # A recall island may have a candidate ID but no published utterance. Locate
+    # the question in time without attaching it to somebody else's words.
+    unplaced = set(payload["unplaced_question_ids"])
+    audio_questions = sorted((q for q in payload["questions"] if q["id"] in unplaced
+                              and q["placement_state"] == "current_profile"
+                              and isinstance(q.get("interval"), dict)
+                              and publication.interval(q["interval"]) is not None),
+                             key=lambda q: (q["interval"]["start"], q["id"]))
+
+    def audio_marker(question: dict) -> list[str]:
+        bounds = question["interval"]
+        return [f"### Audio review ~{publication.format_time(bounds['start'])}-{publication.format_time(bounds['end'])}",
+                "", "> No matching transcript utterance; this marker does not assert speech or a speaker.",
+                f"> [{question['source_audit_id']}](#review-{question['id']}): " + ", ".join(question["reasons"]) + ".", ""]
+
+    index = 0
+    for turn in payload["display_turns"]:
+        while index < len(audio_questions) and (turn["start"] is None or
+                audio_questions[index]["interval"]["start"] <= turn["start"]):
+            lines.extend(audio_marker(audio_questions[index]))
+            index += 1
+        lines.extend(publication.render_body([turn]))
+    for question in audio_questions[index:]:
+        lines.extend(audio_marker(question))
     if payload["questions"]:
         lines.extend(["## Review Questions", "", "Each question has an independent decision; a reading projection does not answer it.", ""])
         for question in payload["questions"]:
@@ -189,9 +217,13 @@ def render(payload: dict) -> str:
 def atomic_write(path: Path, data: bytes) -> None:
     check_deadline()
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    temporary = Path(name)
     try:
-        temporary.write_bytes(data)
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -214,6 +246,8 @@ def materialize(session: Path, outcome: dict) -> dict:
                                          or not set(q["utterance_ids"]) & utterance_ids],
                "display_turns": project(utterances, pending, queue_state, source.get("acoustic_timing_evidence"),
                                         source.get("remote_utterance_attributions"))}
+    if (source.get("evidence_reuse") or {}).get("projection"):
+        payload["local_projection"] = True
     generation = hashlib.sha256(encoded(payload)).hexdigest()
     directory = session / DIRECTORY / "generations" / generation
     rich, markdown = directory / "transcript.read.json", directory / "transcript.read.md"

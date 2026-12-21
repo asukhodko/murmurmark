@@ -306,6 +306,7 @@ struct MurmurMark {
           murmurmark notes ./session|latest [--kind notes|verdict|review-items|evidence]
                              [--profile auto|current|NAME] [--reviewed-speakers] [--path-only|--cat]
           murmurmark transcript ./session|latest [--profile auto] [--rich [--reviewed-speakers]] [--path-only|--cat]
+          murmurmark transcript ./session --historical [--generation SHA256] [--path-only|--cat]
                                 [--sessions-root ./sessions]
           murmurmark speakers template|apply|status ./session|latest [--decisions PATH]
           murmurmark speakers roster ./session|latest [--expected-remote-speakers N] [--participant NAME ...]
@@ -6573,9 +6574,6 @@ enum TranscriptCommands {
             )
         }
 
-        var markdown: String {
-            "> [!WARNING]\n> \(message).\n\n"
-        }
     }
 
     private struct RichSelection {
@@ -6598,6 +6596,8 @@ enum TranscriptCommands {
         let rich = ArgumentEditing.takeFlag("rich", from: &remaining)
         let aggregate = ArgumentEditing.takeFlag("aggregate", from: &remaining)
         let reviewedSpeakers = ArgumentEditing.takeFlag("reviewed-speakers", from: &remaining)
+        let historical = ArgumentEditing.takeFlag("historical", from: &remaining)
+        let generation = ArgumentEditing.takeOption("generation", from: &remaining)
         let pathOnly = ArgumentEditing.takeFlag("path-only", from: &remaining)
         let cat = ArgumentEditing.takeFlag("cat", from: &remaining)
         guard remaining.isEmpty else {
@@ -6605,6 +6605,17 @@ enum TranscriptCommands {
         }
 
         let session = try SessionResolver.resolve(target, sessionsRoot: sessionsRoot)
+        if historical {
+            guard !rich, !aggregate, !reviewedSpeakers, requestedProfile == "auto", !(pathOnly && cat) else {
+                throw CLIError("--historical supports only --generation and --path-only or --cat")
+            }
+            var options = [PathURLs.fileURL("scripts/materialize-provisional-speaker-transcript.py").path,
+                           session.path, "--historical"]
+            if let generation { options += ["--generation", generation] }
+            if cat { options.append("--cat") }
+            return try Tooling.runPath(try PythonRuntime.resolve(), options)
+        }
+        if generation != nil { throw CLIError("--generation requires --historical") }
         if rich, requestedProfile != "auto" {
             throw CLIError("--rich uses the current Evidence Handoff v2 selection and cannot be combined with --profile")
         }
@@ -6691,10 +6702,7 @@ enum TranscriptCommands {
             }
         }
         if cat {
-            if let continuityWarning {
-                FileHandle.standardOutput.write(Data(continuityWarning.markdown.utf8))
-            }
-            FileHandle.standardOutput.write(Data(attributionDisclaimer(kind: kind).utf8))
+            FileHandle.standardError.write(Data(attributionDisclaimer(kind: kind).utf8))
             let data = try Data(contentsOf: url)
             FileHandle.standardOutput.write(data)
             return

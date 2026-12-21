@@ -137,6 +137,7 @@ swiftlint lint --quiet
 "$python_bin" scripts/check-remote-speaker-cluster-purity-reference-v1.py
 "$python_bin" scripts/check-remote-speaker-boundary-minority-v1.py
 "$python_bin" scripts/check-provisional-speaker-transcript.py
+"$python_bin" scripts/check-remote-window-evidence.py
 "$python_bin" scripts/check-transcript-publication.py
 "$python_bin" scripts/check-transcript-read-view.py
 "$python_bin" scripts/check-transcribe-observation.py

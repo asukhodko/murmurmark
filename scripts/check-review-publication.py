@@ -121,6 +121,44 @@ def compatible_fixture(root):
     return session, dialogue, aggregate, rows, model, v3
 
 
+def check_word_projection():
+    codec = load("audit-remote-speaker-diarization")
+    rows, raw, words, seeds = [], [], [], []
+    for i, speaker in enumerate(("a", "b", "a", None)):
+        row = dict(id=str(i), role="remote", source_track="remote", source_candidate_id=i,
+                   start=i * 4, end=i * 4 + 2, text="alpha beta")
+        raw.extend(dict(normalized=text, start=i * 4 + j, end=i * 4 + j + 0.9)
+                   for j, text in enumerate(row["text"].split()))
+        group = [dict(w, utterance_id=row["id"], speaker_id=speaker, word_id=f"{i}:{j}")
+                 for j, w in enumerate(codec.align_selected_words(row, raw))]
+        rows.append(dict(row, speaker_turns=codec.build_turns(row["text"], group)))
+        words.extend(group)
+        seeds.append(dict(utterance_id=str(i), speaker_id=speaker if i < 2 else None))
+    frozen = dict(utterances=rows, remote_word_attributions=words)
+    current = [dict(row, source_candidate_id=100 + i) for i, row in enumerate(rows)]
+
+    def project():
+        return M.project_v3_words(frozen, current, seeds, raw, codec)
+
+    assert project()["projection"]["attributed_words"] == 6
+    current[0]["text"] = "alpha new"
+    partial = project()
+    assert partial == project()
+    assert partial["projection"]["lost_labels"] == [{"word": "0:1", "reason": "word_not_uniquely_aligned"}]
+    assert [t["speaker_id"] for t in partial["utterances"][0]["speaker_turns"]] == ["a", None]
+    assert partial["utterances"][-1]["speaker_turns"][0]["speaker_id"] is None
+    current[0]["end"] = 1.8
+    assert project()["projection"]["invalidated_speakers"] == ["a"]
+    assert project()["projection"]["attributed_words"] == 2  # dependent row 2 also lost its anchor
+    current[0].update(start=4, end=6)
+    assert project() is None  # ambiguous source and both anchors affected
+    current[0] = dict(rows[0], id="1")
+    assert project() is None
+    current[0] = rows[0]
+    words[0]["start"] = 0.4
+    assert project() is None
+
+
 def check_publication(root):
     session, dialogue, aggregate, rows, model, v3 = compatible_fixture(root)
     out = session / M.DEFAULT_OUT_DIR
@@ -159,6 +197,15 @@ def check_publication(root):
                 pass
         assert (out / "selection.json").read_bytes() == first
         assert M.read_json(session / payload["rich_transcript"]["path"]) == rich
+        generation = payload["rich_transcript"]["sha256"]
+        previous, path = M.historical_version(session, out, generation)
+        assert previous == payload and path.read_text() == markdown
+        path.write_text("corrupted")
+        try:
+            M.historical_version(session, out)
+            raise AssertionError("corrupt historical publication was accepted")
+        except M.ProvisionalSpeakerError:
+            path.write_text(markdown)
         write(dialogue, {"utterances": rows})
         binary = ROOT / ".build/debug/murmurmark"
         if binary.is_file():
@@ -414,7 +461,8 @@ def main():
         return
     with tempfile.TemporaryDirectory(prefix="murmurmark-review-publication-") as temp:
         root = Path(temp)
-        check_publication(root)
+        check_word_projection()
+        check_publication(root.resolve())
         check_v1_reuse(root / "v1")
         check_deadlines_and_review_order(root)
         check_cli_stopped(root)

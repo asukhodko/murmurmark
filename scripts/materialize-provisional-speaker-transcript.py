@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter, defaultdict
 import hashlib
 import importlib.util
 import json
@@ -19,9 +20,10 @@ import transcript_publication as publication
 import micro_asr_evidence
 import acoustic_timing_evidence
 import transcript_interval_evidence
+import remote_window_evidence
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 SELECTION_SCHEMA = "murmurmark.provisional_speaker_transcript_selection/v1"
 TRANSCRIPT_SCHEMA = "murmurmark.provisional_speaker_transcript/v1"
 READINESS_SCHEMA = "murmurmark.session_readiness/v1"
@@ -60,6 +62,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--cached-only", action="store_true",
                         help="Publish compatible cached evidence without starting inference.")
     parser.add_argument("--print-path", action="store_true")
+    parser.add_argument("--historical", action="store_true")
+    parser.add_argument("--generation")
+    parser.add_argument("--cat", action="store_true")
     return parser.parse_args()
 
 
@@ -393,6 +398,122 @@ def best_compatible_v1(session: Path, utterances: list[dict[str, Any]]) -> tuple
                                            str(item[0]))) if candidates else None
 
 
+def project_v3_words(
+    rich: dict, current: list[dict], seeds: list[dict], raw: list[dict], codec: Any,
+) -> dict | None:
+    """Keep immutable word assignments, never infer a label for a new token."""
+    snapshot = rich["utterances"]
+    for rows in (snapshot, current):
+        ids = [row["id"] for row in rows]
+        if not all(ids) or len(set(ids)) != len(ids):
+            return None
+    old = {r["id"]: r for r in review_compatible_projection(snapshot)}
+    new = {r["id"]: r for r in review_compatible_projection(current)}
+    if not old or not new:
+        return None
+    if (len({w["word_id"] for w in rich["remote_word_attributions"]}) != len(rich["remote_word_attributions"])
+            or len(seeds) != len(old) or {s["utterance_id"] for s in seeds} != old.keys()):
+        return None
+    by_id = defaultdict(list)
+    for word in rich["remote_word_attributions"]:
+        by_id[word["utterance_id"]].append(word)
+    if set(by_id) != set(old):
+        return None
+    turns = {r["id"]: r["speaker_turns"] for r in snapshot if r["role"] == "remote"}
+    for uid, row in old.items():
+        expected = codec.align_selected_words(row, raw)
+        words = by_id[uid]
+        if (len(expected) != len(words) or codec.build_turns(row["text"], words) != turns[uid]
+                or any(any(word[k] != value for k, value in aligned.items())
+                       for word, aligned in zip(words, expected))):
+            return None
+
+    intervals = [Counter(codec.source_interval(row) for row in rows.values()) for rows in (old, new)]
+    invalid = {}
+    edits = set()
+    for uid in old.keys() | new.keys():
+        if uid not in old or uid not in new:
+            invalid[uid] = "remote_membership_changed"
+            continue
+        left, right = old[uid], new[uid]
+        span = codec.source_interval(left)
+        if (left.get("source_track") != "remote" or span[1] <= span[0]
+                or span != codec.source_interval(right) or not all(c[span] == 1 for c in intervals)):
+            invalid[uid] = "changed_or_ambiguous_audio_span"
+            continue
+        # Candidate numbering can change with Me edits. The verified CAF, ASR JSON,
+        # source span and every remaining producer field must agree independently.
+        for item in (left, right):
+            item.pop("source_candidate_id", None)
+        if left["quality"].get("needs_review") is True and right["quality"].get("needs_review") is False:
+            right["quality"]["needs_review"] = True
+        if left["text"] != right["text"] and left["text"].strip() and right["text"].strip():
+            edits.add(uid)
+            for item in (left, right):
+                item.pop("corrections", None)
+                item["quality"].pop("transcript_integrity", None)
+            left = {**left, "text": right["text"]}
+        if left != right:
+            invalid[uid] = "source_or_eligibility_changed"
+
+    # V2 enrolled the original V1 source intervals, not their written text.
+    anchors = {r["utterance_id"]: r["speaker_id"] for r in seeds if r.get("speaker_id")}
+    if not anchors or not anchors.keys() <= old.keys():
+        return None
+    blocked = {speaker for uid, speaker in anchors.items() if uid in invalid}
+    known = set(anchors.values())
+    losses = []
+    output = []
+    assigned = []
+    total = 0.0
+    def key(word):
+        return word["text"], word["start"], word["end"], word["timing_source"]
+
+    for uid, row in new.items():
+        previous = by_id.get(uid, [])
+        aligned = codec.align_selected_words(row, raw)
+        lookup = {key(w): w for w in previous}
+        counts = Counter(map(key, previous))
+        current_counts = Counter(map(key, aligned))
+        projected = []
+        kept = set()
+        for index, word in enumerate(aligned):
+            total += word["coverage_weight_sec"]
+            original = None
+            if uid not in invalid:
+                if uid not in edits:
+                    original = previous[index]
+                elif (word["timing_source"] == "raw_whisper_token" and word["end"] > word["start"]
+                      and current_counts[key(word)] == counts[key(word)] == 1):
+                    original = lookup[key(word)]
+            label = original and original["speaker_id"]
+            if label and label not in known:
+                return None
+            if label in blocked:
+                label = None
+            if label:
+                assigned.append(word)
+                kept.add(original["word_id"])
+            projected.append({**word, "speaker_id": label,
+                              "word_id": original["word_id"] if original else f"{uid}:unknown:{index}"})
+        for word in previous:
+            if word["speaker_id"] and word["word_id"] not in kept:
+                reason = "changed_enrollment" if word["speaker_id"] in blocked else "word_not_uniquely_aligned"
+                losses.append({"word": word["word_id"], "reason": invalid.get(uid, reason)})
+        output.append({**row,
+                       "speaker_turns": codec.build_turns(row["text"], projected)})
+    for uid in sorted(old.keys() - new.keys()):
+        losses.extend({"word": w["word_id"], "reason": invalid[uid]} for w in by_id[uid] if w["speaker_id"])
+    seconds = sum(w["coverage_weight_sec"] for w in assigned)
+    if not seconds or not total:
+        return None
+    return {"utterances": output, "projection": {
+        "edited": sorted(edits), "invalid": invalid, "invalidated_speakers": sorted(blocked),
+        "lost_labels": losses, "attributed_words": len(assigned),
+        "attributed_speech_sec": round(seconds, 6), "remote_speech_sec": round(total, 6),
+        "attributable_remote_speech_ratio": round(seconds / total, 6)}}
+
+
 def compatible_v3_evidence(
     session: Path, directory: Path, utterances: list[dict[str, Any]]
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
@@ -406,8 +527,7 @@ def compatible_v3_evidence(
                 or not report.get("gates") or not all(report["gates"].values())):
             return None
         snapshot = rich.get("utterances") or []
-        if (not snapshot or len({row.get("id") for row in snapshot}) != len(snapshot)
-                or not review_evidence_compatible(snapshot, utterances)):
+        if not snapshot or len({row.get("id") for row in snapshot}) != len(snapshot):
             return None
         if not valid_artifact_bundle(directory, "murmurmark.remote_speaker_coverage_artifact_manifest/v3",
                                      {"report.json", "transcript.rich.shadow.json", "word_attribution.jsonl"}):
@@ -470,19 +590,44 @@ def compatible_v3_evidence(
                 str(turn.get("text") or "") for turn in row.get("speaker_turns") or []
             ) != row.get("text"):
                 return None
+        if not review_evidence_compatible(snapshot, utterances):
+            v2_rich = read_json(v2_path.parent / "transcript.rich.shadow.json")
+            if (source.get("session_id") != session.name or rich.get("session_id") != session.name
+                    or review_compatible_projection(v2_rich["utterances"]) != review_compatible_projection(snapshot)
+                    or resolve_session_path(session, source["remote_audio"]["path"]) != session / "derived/asr/remote.wav"
+                    or resolve_session_path(session, v1["source"]["raw_remote_after"]["path"]) != session / "audio/remote/000001.caf"
+                    or resolve_session_path(session, source["v1_attribution"]["path"]) != v1_path.parent / "utterance_attribution.jsonl"
+                    or read_jsonl(directory / "word_attribution.jsonl") != rich.get("remote_word_attributions")):
+                return None
+            raw_path = resolve_session_path(session, source["raw_remote_json"]["path"])
+            if raw_path != session / "derived/transcript-simple/whisper-cpp/raw/remote.json":
+                return None
+            spec = importlib.util.spec_from_file_location("speaker_word_codec", ROOT / "scripts/audit-remote-speaker-diarization.py")
+            assert spec is not None and spec.loader is not None
+            codec = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(codec)
+            rich = project_v3_words(rich, utterances, read_jsonl(v1_path.parent / "utterance_attribution.jsonl"),
+                                    codec.raw_whisper_words(read_json(raw_path)), codec)
+            if rich is None:
+                return None
         return report, rich
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, ProvisionalSpeakerError):
+    except (OSError, ValueError, KeyError, TypeError, IndexError, ImportError, AttributeError, ProvisionalSpeakerError):
         return None
 
 
 def best_compatible_v3(session: Path, utterances: list[dict[str, Any]]) -> tuple[Path, dict, dict] | None:
     directories = list((session / STRICT_EVIDENCE_ROOT).glob("*/remote-speaker-coverage-v3"))
     directories.append(session / "derived/audit/remote-speaker-coverage-v3")
+    best = None
     for directory in sorted(set(directories), reverse=True):
         candidate = compatible_v3_evidence(session, directory, utterances)
         if candidate is not None:
-            return directory, *candidate
-    return None
+            projection = candidate[1].get("projection")
+            if not projection:
+                return directory, *candidate
+            if best is None or projection["attributed_words"] > best[2]["projection"]["attributed_words"]:
+                best = directory, *candidate
+    return best
 
 
 def relaxed_evidence_key(profile: str, dialogue: Path, source_report: dict[str, Any]) -> str:
@@ -701,6 +846,9 @@ def render_markdown(
             "This read view remains provisional because the strict full-document fingerprint differs. "
             "No new speakers were inferred and no unknown labels were filled in."
         )
+        if evidence_reuse.get("projection"):
+            warning += (" Local word projection only: changed or ambiguous evidence is marked unknown. "
+                        "This is not a verified speaker publication.")
     elif state == "provisional":
         warning = (
             "**Speaker attribution is provisional.** Anonymous `remote_speaker_NN` labels are "
@@ -763,8 +911,50 @@ def semantic_basis(payload: dict[str, Any]) -> dict[str, Any]:
             "acoustic_timing_implementation",
             "interval_evidence_implementation",
             "acoustic_timing_evidence",
+            "window_evidence",
+            "window_evidence_implementation",
         )
     }
+
+
+def historical_version(session: Path, out_dir: Path, generation: str | None = None) -> tuple[dict, Path]:
+    """Verify the archived pair, not current runtime eligibility. Never called by export."""
+    invalid = ProvisionalSpeakerError("historical_publication_missing_or_invalid")
+    if generation is not None and (len(generation) != 64 or set(generation) - set("0123456789abcdef")):
+        raise invalid
+    pointer = out_dir / "selection.json"
+    if generation and (out_dir / "generations" / generation / "selection.json").exists():
+        pointer = out_dir / "generations" / generation / "selection.json"
+    if pointer.resolve() != pointer or not pointer.is_relative_to(session):
+        raise invalid
+    p = read_json(pointer)
+    basis = semantic_basis(p)
+    if "window_evidence" not in p and "window_evidence_implementation" not in p:
+        # Original v1 receipts predate the optional voice-window audit.
+        del basis["window_evidence"], basis["window_evidence_implementation"]
+    if (p.get("schema") != SELECTION_SCHEMA or p.get("version") != 1
+            or p.get("session_id") != session.name or p.get("state") != "provisional"
+            or p.get("selected_speaker_profile") != "remote_speaker_provisional_v1"
+            or p.get("semantic_fingerprint") != sha256_bytes(compact_json_bytes(basis))):
+        raise invalid
+    digest = p["rich_transcript"]["sha256"]
+    if (generation and generation != digest) or len(digest) != 64 or set(digest) - set("0123456789abcdef"):
+        raise invalid
+    directory = out_dir / "generations" / digest
+    for key, suffix in (("rich_transcript", "json"), ("selected_transcript", "md")):
+        path = directory / f"transcript.provisional.{suffix}"
+        if (path.resolve() != path or p[key]["path"] != relative(path, session)
+                or not same_identity(p[key], path)):
+            raise invalid
+    rich = read_json(directory / "transcript.provisional.json")
+    if rich.get("schema") != TRANSCRIPT_SCHEMA or any(
+        p.get(field) != rich.get(field) for field in (
+            "version", "session_id", "state", "selected_profile", "selected_speaker_profile",
+            "summary", "warnings", "fallback_reason", "evidence_reuse",
+        )
+    ):
+        raise invalid
+    return p, directory / "transcript.provisional.md"
 
 
 def verify_existing(
@@ -801,6 +991,10 @@ def verify_existing(
         reasons.append("selection_acoustic_timing_implementation_stale")
     if not same_identity(payload.get("interval_evidence_implementation"), Path(transcript_interval_evidence.__file__).resolve()):
         reasons.append("selection_interval_evidence_implementation_stale")
+    if not same_identity(payload.get("window_evidence_implementation"), Path(remote_window_evidence.__file__).resolve()):
+        reasons.append("selection_window_evidence_implementation_stale")
+    if not remote_window_evidence.reference_current(session, payload.get("window_evidence") or {}):
+        reasons.append("selection_window_evidence_stale")
     timing = payload.get("acoustic_timing_evidence") or {}
     audio = session / "audio/remote/000001.caf"
     if timing.get("audio") != acoustic_timing_evidence.fingerprint(audio, session):
@@ -820,8 +1014,11 @@ def verify_existing(
             utterances = read_json(dialogue).get("utterances") or []
             verifier = (compatible_v1_evidence if payload["evidence_reuse"].get("kind") == "v1"
                         else compatible_v3_evidence)
-            if verifier(session, source_path.parent, utterances) is None:
+            validated = verifier(session, source_path.parent, utterances)
+            if validated is None:
                 reasons.append("selection_reused_evidence_stale")
+            elif verifier is compatible_v3_evidence and validated[1].get("projection") != payload["evidence_reuse"].get("projection"):
+                reasons.append("selection_projection_stale")
         else:
             source_report = read_json(source_path)
             if not verify_manifest(source_path.parent) or not v1_source_current(session, source_report, dialogue):
@@ -854,6 +1051,7 @@ def materialize(args: argparse.Namespace) -> dict[str, Any]:
     fallback_reason = str(
         (strict or {}).get("fallback_reason") or "strict_speaker_selection_unavailable"
     )
+    inputs = identity(aggregate, session), identity(dialogue, session), strict_selection_basis(session)
     dialogue_payload = read_json(dialogue)
     utterances = dialogue_payload.get("utterances") or dialogue_payload.get("dialogue") or []
     if not isinstance(utterances, list):
@@ -878,6 +1076,7 @@ def materialize(args: argparse.Namespace) -> dict[str, Any]:
     warnings = [fallback_reason]
     speaker_rows: list[dict[str, Any]] = []
     mapped: dict[str, dict[str, Any]] = {}
+    window_evidence = {"status": "not_applicable"}
     if candidate is None:
         source_evidence = {"path": str(CANONICAL_V1 / "report.json"), "exists": False}
         warnings.append("compatible_current_speaker_evidence_unavailable")
@@ -886,6 +1085,15 @@ def materialize(args: argparse.Namespace) -> dict[str, Any]:
         source_evidence = identity(directory / "report.json", session)
         speakers, speaker_rows = speaker_candidates(report)
         mapped = attribution_map(attribution_rows, speakers)
+        additions, window_evidence = remote_window_evidence.resolve(
+            session, out_dir, dialogue, directory / "report.json", utterances, mapped,
+            cached_only=getattr(args, "cached_only", False),
+        )
+        for uid, row in additions.items():
+            if uid in mapped and not mapped[uid].get("speaker_id"):
+                mapped[uid] = row
+        if additions:
+            warnings.append("provisional_short_window_voice_evidence")
         used_speakers = {
             str(row["speaker_id"])
             for row in mapped.values()
@@ -925,6 +1133,10 @@ def materialize(args: argparse.Namespace) -> dict[str, Any]:
         "provisional_secondary_clusters": sum(
             row["tier"] == "provisional_secondary_cluster" for row in speaker_rows
         ),
+        "window_consensus_utterances": sum(bool(row.get("speaker_id"))
+                                          and row.get("tier") == "provisional_window_consensus"
+                                          for row in mapped.values()),
+        "voice_window_check": {"status": window_evidence["status"], **window_evidence.get("summary", {})},
     }
     evidence_reuse = None
     if reused_v1 and candidate is not None:
@@ -938,6 +1150,7 @@ def materialize(args: argparse.Namespace) -> dict[str, Any]:
         }
         warnings.append("review_compatible_v1_evidence_reused_without_inference")
     reused_turns = {}
+    reused_voice_conflicts = {}
     if reused_v3 is not None:
         directory, report, rich = reused_v3
         source_evidence = identity(directory / "report.json", session)
@@ -948,7 +1161,8 @@ def materialize(args: argparse.Namespace) -> dict[str, Any]:
         speaker_rows = [{"speaker_id": value, "tier": "compatible_v3_evidence"} for value in speaker_ids]
         state = "provisional" if speaker_ids else "unavailable"
         speaker_profile = "remote_speaker_provisional_v1" if speaker_ids else "remote_speaker_attribution_unavailable_v1"
-        coverage = report["summary"]
+        projection = rich.get("projection")
+        coverage = projection or report["summary"]
         summary.update({
             "attributed_remote_utterances": sum(any(turn.get("speaker_id") for turn in turns)
                                                 for turns in reused_turns.values()),
@@ -957,9 +1171,19 @@ def materialize(args: argparse.Namespace) -> dict[str, Any]:
             "attributed_remote_speech_ratio": coverage["attributable_remote_speech_ratio"],
             "attributed_remote_words": coverage["attributed_words"],
             "speaker_clusters": len(speaker_ids),
-            "coverage_basis": "frozen_v3_word_weights",
+            "coverage_basis": "projected_v3_word_weights" if projection else "frozen_v3_word_weights",
         })
         warnings = [fallback_reason, "review_compatible_v3_evidence_reused_without_inference"]
+        if projection:
+            warnings.append("provisional_local_word_projection")
+        reused_voice_conflicts, window_evidence = remote_window_evidence.audit_reused(
+            session, out_dir, dialogue, report, rich, cached_only=getattr(args, "cached_only", False))
+        summary["voice_window_check"] = {"status": window_evidence["status"],
+                                         **window_evidence.get("summary", {}),
+                                         "conflicting_utterances": len(reused_voice_conflicts),
+                                         "purpose": "audit_reused_v3_labels"}
+        if reused_voice_conflicts:
+            warnings.append("reused_voice_window_conflict")
         evidence_reuse = {
             "schema": "murmurmark.speaker_evidence_reuse/v1",
             "kind": "v3",
@@ -970,6 +1194,8 @@ def materialize(args: argparse.Namespace) -> dict[str, Any]:
             "eligibility_basis": "frozen_nonexpanding",
             "acoustic_evidence_status": "verified_compatible",
         }
+        if projection:
+            evidence_reuse["projection"] = projection
     normalized_attributions: dict[str, dict[str, Any]] = {}
     output_utterances: list[dict[str, Any]] = []
     for utterance in utterances:
@@ -994,13 +1220,18 @@ def materialize(args: argparse.Namespace) -> dict[str, Any]:
             output["speaker_attribution"] = row
             if utterance_id in reused_turns:
                 output["speaker_turns"] = reused_turns[utterance_id]
-                ids = {turn["speaker_id"] for turn in output["speaker_turns"] if turn.get("speaker_id")}
+                ids = {turn.get("speaker_id") for turn in output["speaker_turns"]}
                 output["speaker_id"] = next(iter(ids)) if len(ids) == 1 else None
                 output["speaker_label"] = output["speaker_id"] or "remote_speaker_unknown"
                 row = {"speaker_id": output["speaker_id"], "speaker_label": output["speaker_label"],
                        "tier": "compatible_v3_evidence", "speaker_turns": output["speaker_turns"]}
                 output["speaker_attribution"] = row
                 normalized_attributions[utterance_id] = row
+            if utterance_id in reused_voice_conflicts:
+                output["quality"] = {**(output.get("quality") or {}),
+                                     "speaker_window_audit": {"status": "needs_review", "scope": "speaker",
+                                                              "reason": "reused_voice_window_conflict",
+                                                              "evidence": reused_voice_conflicts[utterance_id]}}
         output_utterances.append(output)
 
     timing_evidence = acoustic_timing_evidence.inspect(session, output_utterances)
@@ -1017,6 +1248,8 @@ def materialize(args: argparse.Namespace) -> dict[str, Any]:
         "summary": summary,
         "speaker_map": speaker_rows,
         "evidence_reuse": evidence_reuse,
+        "window_evidence": window_evidence,
+        "window_evidence_implementation": identity(Path(remote_window_evidence.__file__).resolve()),
         "remote_utterance_attributions": normalized_attributions,
         "utterances": output_utterances,
         "publication_version": publication.VERSION,
@@ -1070,6 +1303,8 @@ def materialize(args: argparse.Namespace) -> dict[str, Any]:
         "selected_transcript": identity(markdown_path, session),
         "rich_transcript": identity(rich_path, session),
         "source_evidence": source_evidence,
+        "window_evidence": window_evidence,
+        "window_evidence_implementation": identity(Path(remote_window_evidence.__file__).resolve()),
         "evidence_reuse": evidence_reuse,
         "strict_selection": identity(session / STRICT_SELECTION, session),
         "strict_selection_basis": strict_selection_basis(session),
@@ -1084,6 +1319,15 @@ def materialize(args: argparse.Namespace) -> dict[str, Any]:
         "identity_scope": "session_local_anonymous",
     }
     selection["semantic_fingerprint"] = sha256_bytes(compact_json_bytes(semantic_basis(selection)))
+    if inputs != (selection["aggregate_transcript"], selection["selected_dialogue"], selection["strict_selection_basis"]):
+        raise ProvisionalSpeakerError("publication_inputs_changed")
+    if existing and existing.get("state") == "provisional":
+        try:
+            previous, old_path = historical_version(session, out_dir)
+        except (ProvisionalSpeakerError, ValueError, OSError, TypeError, KeyError):
+            pass  # A damaged pair is never certified as history.
+        else:
+            atomic_write(old_path.parent / "selection.json", canonical_json_bytes(previous))
     atomic_write(out_dir / "selection.json", canonical_json_bytes(selection))
     # Compatibility copies are not used as the publication commit point.
     atomic_write(out_dir / "transcript.provisional.json", rich_path.read_bytes())
@@ -1096,6 +1340,17 @@ def main() -> int:
     session = args.session.expanduser().resolve()
     out_dir = args.out_dir if args.out_dir.is_absolute() else session / args.out_dir
     try:
+        if args.historical:
+            p, path = historical_version(session, out_dir, args.generation)
+            print(f"historical provisional v{p['version']} generation={p['rich_transcript']['sha256']} "
+                  "integrity verified; not current, not eligible for export", file=os.sys.stderr)
+            if args.cat:
+                print(path.read_text(encoding="utf-8"), end="")
+            else:
+                print(path)
+            return 0
+        if args.generation or args.cat:
+            raise ProvisionalSpeakerError("historical_flag_required")
         if args.verify_only:
             profile, aggregate, dialogue = readiness_inputs(session)
             payload, reasons = verify_existing(session, out_dir, profile, aggregate, dialogue)
@@ -1108,7 +1363,7 @@ def main() -> int:
                 print(session / payload["selected_transcript"]["path"])
             return 0 if valid else 2
         payload = materialize(args)
-    except (OSError, ValueError, json.JSONDecodeError, ProvisionalSpeakerError) as error:
+    except (OSError, ValueError, TypeError, KeyError, ProvisionalSpeakerError) as error:
         print(f"provisional_speaker_transcript: error={error}", file=os.sys.stderr)
         return 2
     message = (

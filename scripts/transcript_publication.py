@@ -8,7 +8,7 @@ from typing import Any
 from micro_asr_evidence import assess_utterance
 import transcript_interval_evidence as interval_evidence
 
-VERSION = "display_turns_v3"
+VERSION = "display_turns_v4"
 
 
 def interval(row: dict[str, Any]) -> tuple[float, float] | None:
@@ -95,6 +95,7 @@ def display_turns(utterances: list[dict[str, Any]], attributions: dict[str, dict
         bounds = [interval(turn) for turn in turns]
         nested_valid = parent is not None and all(
             b is not None and parent[0] - 0.001 <= b[0] <= b[1] <= parent[1] + 0.001
+            and (b[0] < b[1] or not str(turns[index].get("text") or "").strip())
             and (index == 0 or bounds[index - 1] is not None and bounds[index - 1][0] <= b[0])
             for index, b in enumerate(bounds)
         )
@@ -115,6 +116,13 @@ def display_turns(utterances: list[dict[str, Any]], attributions: dict[str, dict
                     basis = "acoustic_lower_bound"
                 elif onset is None:
                     basis = "unsupported_audio_time"
+            if str(turn.get("text") or "").strip() and any(
+                b is not None and b[0] == b[1] for b in (parent, bounds[index], chosen)
+            ):
+                warnings.append({"facet": "time", "reason": "zero_duration_text_interval",
+                                 "evidence_key": "display_interval"})
+                if chosen and chosen[0] == chosen[1]:
+                    basis = "point_interval"
             turn_label = turn.get("speaker_label") or turn.get("speaker_id") or "remote_speaker_unknown"
             if turn_label == "Colleagues":
                 turn_label = "remote_speaker_unknown"
@@ -155,6 +163,8 @@ def render_body(turns: list[dict[str, Any]]) -> list[str]:
         timestamp = format_time(turn["start"])
         if turn["time_basis"] == "parent_interval":
             timestamp = f"~{timestamp}-{format_time(turn['end'])}"
+        elif turn["time_basis"] == "point_interval":
+            timestamp = f"~{timestamp}"
         lines.extend([f"## {timestamp} {label}{suffix}", "", turn["text"].strip(), ""])
         if turn["time_basis"] == "parent_interval":
             lines.extend([f"> Approximate parent interval: {format_time(turn['start'])}-{format_time(turn['end'])}; nested timing is missing or conflicting.", ""])
@@ -162,6 +172,8 @@ def render_body(turns: list[dict[str, Any]]) -> list[str]:
             lines.extend(["> Approximate sound-onset lower bound after digital silence; word timing is not established.", ""])
         if turn["time_basis"] == "unsupported_audio_time":
             lines.extend(["> No nonzero audio in the checked remote window; source timing is unverified.", ""])
+        if turn["time_basis"] == "point_interval":
+            lines.extend(["> Nonempty text has no supported duration; this point is only an approximate locator.", ""])
         if turn.get("overlapping_utterance_ids"):
             references = ", ".join(f"`{uid}`" for uid in turn["overlapping_utterance_ids"])
             lines.extend([f"> Intersecting source/display intervals: {references}. This does not establish simultaneous speech or exact word order.", ""])
