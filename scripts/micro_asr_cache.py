@@ -7,6 +7,8 @@ import hashlib
 import json
 import math
 import os
+import platform
+import re
 import shutil
 import tempfile
 import threading
@@ -17,18 +19,22 @@ from pathlib import Path
 from typing import Any, Callable
 
 import authoritative_asr_cache as artifacts
-from murmurmark_deadline import check_deadline
+from murmurmark_deadline import ActionStopped, BUDGET_EXIT, check_deadline
 
 
 SCHEMA = "murmurmark.micro_asr_decode_cache/v1"
 SUFFIXES = (".json", ".txt", ".score.txt", ".run.log")
+MAX_LOCK_WAIT_SEC = 120.0
 _identities: dict[tuple[Any, ...], str] = {}
 _identity_lock = threading.Lock()
 
 
 def digest(path: Path) -> str:
+    checksum = hashlib.sha256()
     with path.open("rb") as handle:
-        return hashlib.file_digest(handle, "sha256").hexdigest()
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            checksum.update(block)
+    return checksum.hexdigest()
 
 
 def file_identity(path: Path) -> str:
@@ -76,14 +82,44 @@ def valid_decode(decoded: Any) -> bool:
     )
 
 
+def runtime_files(executable: Path, model: Path) -> dict[str, str]:
+    # Homebrew can upgrade ggml independently of the CLI. Core ML can load
+    # the unquantized encoder bundle for a quantized model.
+    binary = executable.resolve()
+    dirs = {binary.parent, binary.parent.parent / "lib"}
+    for parent in binary.parents:
+        if parent.name == "Cellar":
+            dirs.add(parent.parent / "opt/ggml/lib")
+    for name in ("DYLD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH", "GGML_METAL_PATH_RESOURCES"):
+        dirs.update(Path(p) for p in os.environ.get(name, "").split(os.pathsep) if p)
+    paths = {f for directory in dirs for pattern in ("libggml*.dylib", "libwhisper*.dylib", "ggml*.metal*")
+             for f in directory.glob(pattern) if f.is_file()}
+    for stem in {model.stem, re.sub(r"-q\d+_[\w]+$", "", model.stem)}:
+        for suffix in ("-encoder.mlmodelc", "-encoder-openvino.xml", "-encoder-openvino.bin"):
+            sidecar = model.with_name(stem + suffix)
+            if sidecar.is_dir():
+                paths.update(p for p in sidecar.rglob("*") if p.is_file())
+            elif sidecar.is_file():
+                paths.add(sidecar)
+    return {str(p): file_identity(p) for p in sorted(paths)}
+
+
 def decode_config(command: list[str], pcm: dict[str, Any]) -> dict[str, Any]:
+    for flag in ("--model", "--file", "--output-file"):
+        if command.count(flag) != 1 or command[-1] == flag:
+            raise ValueError(f"expected a single {flag} argument")
     options = []
     input_files = {}
     index = 1
     while index < len(command):
-        if command[index] in {"--prompt-file", "--vad-model"}:
+        if command[index] in {"--prompt-file", "--vad-model", "--grammar-file"}:
             flag = command[index]
+            if flag in input_files or index + 1 == len(command):
+                raise ValueError(f"ambiguous {flag}")
             input_files[flag] = file_identity(Path(command[index + 1]))
+            index += 2
+        elif command[index] == "--prompt":
+            options.extend(["--prompt", hashlib.sha256(command[index + 1].encode()).hexdigest()])
             index += 2
         elif command[index] in {"--file", "--output-file", "--model"}:
             index += 2
@@ -91,14 +127,19 @@ def decode_config(command: list[str], pcm: dict[str, Any]) -> dict[str, Any]:
             options.append(command[index])
             index += 1
     executable = Path(shutil.which(command[0]) or command[0])
+    model = Path(command[command.index("--model") + 1])
     return {
         "schema": SCHEMA, "pcm": pcm,
-        "model_sha256": file_identity(Path(command[command.index("--model") + 1])),
+        "model_sha256": file_identity(model),
         "executable_sha256": file_identity(executable),
+        "runtime": [platform.system(), platform.release(), platform.machine()],
+        "runtime_files": runtime_files(executable, model),
         "options": options,
         "input_files": input_files,
-        "environment": {key: value for key, value in sorted(os.environ.items())
-                        if key.startswith(("GGML_", "WHISPER_"))},
+        "environment": {key: hashlib.sha256(os.fsencode(value)).hexdigest() for key, value in sorted(os.environ.items())
+                        if key.startswith(("GGML_", "WHISPER_", "DYLD_", "ACCELERATE_"))
+                        or key in {"OMP_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "OPENBLAS_NUM_THREADS",
+                                   "MKL_NUM_THREADS", "BLIS_NUM_THREADS", "NUMEXPR_NUM_THREADS"}},
     }
 
 
@@ -107,6 +148,10 @@ def valid_entry(directory: Path, key: str) -> dict[str, Any] | None:
         payload = json.loads((directory / "completion.json").read_text())
         if not isinstance(payload, dict) or payload.get("schema") != SCHEMA or payload.get("decode_key") != key:
             return None
+        identity = payload.pop("completion_sha256", None)
+        if not identity or artifacts.content_sha256(payload) != identity:
+            return None
+        payload["completion_sha256"] = identity
         config = payload.get("config")
         if not isinstance(config, dict) or hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest() != key:
             return None
@@ -115,14 +160,17 @@ def valid_entry(directory: Path, key: str) -> dict[str, Any] | None:
             return None
         # A CPU fallback is not evidence for the requested GPU configuration.
         execution_mode = payload["execution"].get("mode")
-        if execution_mode == "cpu_fallback" or (execution_mode == "cpu" and "--no-gpu" not in config["options"]):
+        if execution_mode != "default" and not (execution_mode == "cpu" and "--no-gpu" in config["options"]):
             return None
         generation = str(payload.get("generation") or "")
-        if generation and (Path(generation).name != generation or generation in {".", ".."}):
+        if not re.fullmatch("[0-9a-f]{32}", generation):
             return None
         source = directory / generation
+        if source.is_symlink() or (directory / "completion.json").is_symlink():
+            return None
         for suffix, checksum in files.items():
-            if suffix not in SUFFIXES or digest(source / f"decode{suffix}") != checksum:
+            if (suffix not in SUFFIXES or (source / f"decode{suffix}").is_symlink()
+                    or digest(source / f"decode{suffix}") != checksum):
                 return None
         decoded = json.loads((source / "decode.json").read_text())
         if not valid_decode(decoded):
@@ -145,6 +193,10 @@ def materialize(
     cache.mkdir(parents=True, exist_ok=True)
     output_base.parent.mkdir(parents=True, exist_ok=True)
     entry = cache / key
+    if cache.is_symlink() or entry.is_symlink() or (cache / f"{key}.lock").is_symlink():
+        raise ValueError("unexpected link in decode cache")
+    waiting_started = time.monotonic()
+    decode_elapsed = 0.0
     # flock also serializes independent processes; interrupted owners release it.
     with (cache / f"{key}.lock").open("a") as lock:
         while True:
@@ -153,8 +205,11 @@ def materialize(
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
+                if time.monotonic() - waiting_started >= MAX_LOCK_WAIT_SEC:
+                    raise ActionStopped(BUDGET_EXIT)
                 time.sleep(0.05)
         check_deadline()
+        lock_wait = time.monotonic() - waiting_started
         if decode_config(command, pcm_identity(Path(command[command.index("--file") + 1]))) != config:
             raise ValueError("micro-ASR inputs changed while waiting for cache lock")
         payload = None if force else valid_entry(entry, key)
@@ -165,7 +220,9 @@ def materialize(
                 staged_base = stage / "decode"
                 invocation = list(command)
                 invocation[invocation.index("--output-file") + 1] = str(staged_base)
+                decode_started = time.monotonic()
                 execution = decode(invocation, staged_base.with_suffix(".run.log"))
+                decode_elapsed = time.monotonic() - decode_started
                 decoded = json.loads(staged_base.with_suffix(".json").read_text())
                 if not valid_decode(decoded):
                     raise ValueError("Whisper produced an incomplete micro-ASR result")
@@ -180,6 +237,7 @@ def materialize(
                     "artifacts": {suffix: digest(staged_base.with_suffix(suffix))
                                   for suffix in SUFFIXES if staged_base.with_suffix(suffix).is_file()},
                 }
+                payload["completion_sha256"] = artifacts.content_sha256(payload)
                 entry.mkdir(parents=True, exist_ok=True)
                 os.replace(stage, entry / generation)
                 try:
@@ -188,7 +246,8 @@ def materialize(
                     shutil.rmtree(entry / generation)
                     raise
                 for old in entry.iterdir():
-                    if old.is_dir() and old.name != generation:
+                    if (old.is_dir() and not old.is_symlink() and old.name != generation
+                            and re.fullmatch("[0-9a-f]{32}", old.name)):
                         shutil.rmtree(old)
         source = entry / str(payload.get("generation") or "")
         check_deadline()
@@ -209,4 +268,11 @@ def materialize(
             execution = {"mode": "slice_content_cache", "original_execution": execution}
         execution.update({"decode_key": key, "pcm_sha256": pcm["sha256"],
                           "cached_output_base": str(source / "decode"), "cache_hit": hit})
+        execution["call_metrics"] = {
+            "scope": "current_cache_consumer", "decode_callback_invocations": 0 if hit else 1,
+            "lock_wait_sec": round(lock_wait, 6), "decode_callback_sec": round(decode_elapsed, 6),
+            # A callback can retry a failed GPU call on CPU. Do not invent the
+            # number of actual model calls when the backend does not report it.
+            "model_invocations": 0 if hit else payload["execution"].get("model_invocations"),
+        }
         return execution
