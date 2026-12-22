@@ -233,6 +233,269 @@ class ArchivedReadViewTests(unittest.TestCase):
             self.pub = view.materialize(self.s, outcome)
         write_json(self.outcome_path, {**outcome, "transcript_read_view": self.pub})
 
+    def publish_history(self, *, bound=True, with_evidence=True):
+        """A committed result whose selector no longer qualifies as current."""
+        self.publish_old_version(with_evidence=with_evidence)
+        v = archive.view
+        self.readiness = self.s / "derived/readiness/session_readiness.json"
+        self.pointer = self.s / v.DIRECTORY / "selection.json"
+        self.template = self.s / v.PLAN / "review_decisions.template.jsonl"
+        self.decisions = self.s / v.PLAN / "review_decisions.jsonl"
+        self.progress = self.s / v.PLAN / "review_decisions_progress.json"
+        outcome = v.read(self.outcome_path)
+        snapshot = v.read(self.progress)["queue_snapshot"]
+        outcome.update(schema="murmurmark.outcome/v1", session=str(self.s), review_queue_snapshot=snapshot,
+                       selected_speaker_profile=outcome["speaker_resolution"]["selected_speaker_profile"])
+        rd = v.read(self.readiness)
+        rd.update(session_id=self.s.name, review_queue_snapshot=snapshot, use_gate=outcome["use_gate"],
+                  verdict=outcome["verdict"])
+        write_json(self.readiness, rd)
+        basis = v.basis(self.s, outcome)
+        basis["implementations"][0]["sha256"] = "1" * 64
+        with patch.object(v, "basis", return_value=basis):
+            self.pub = v.materialize(self.s, outcome)
+        if not bound:
+            del self.pub["pointer_sha256"]
+        self.published = self.s / self.pub["path"]
+        outcome["summary"]["transcript_path"] = self.pub["path"]
+        write_json(self.outcome_path, {**outcome, "transcript_read_view": self.pub})
+
+    def test_pre_read_view_archive_needs_a_receipt_for_the_selected_generation(self):
+        self.publish_history()
+        v = archive.view
+        outcome = v.read(self.outcome_path)
+        del outcome["transcript_read_view"]
+        source = v.read(self.s / v.PROVISIONAL)
+        text = self.s / source["selected_transcript"]["path"]
+        outcome["summary"]["transcript_path"] = source["selected_transcript"]["path"]
+        write_json(self.outcome_path, outcome)
+        self.pointer.unlink()
+        with self.assertRaisesRegex(ValueError, "legacy_publication_unverified"):
+            archive.published_read(self.s)
+        files = [self.s / "session.json", self.outcome_path, self.readiness, self.s / "dialogue.json", text]
+        raw = [archive.selector.identity(self.s / f"audio/{track}/000001.caf", self.s)
+               for track in ("mic", "remote")]
+        for row in raw:
+            (self.s / row["path"]).unlink()
+        receipt = {"schema": "murmurmark.derived_compaction/v1", "mode": "transcript_only",
+                   "status": "verified", "session": str(self.s), "raw_audio": raw,
+                   "verification": {"passed": True, "raw_deleted": True, "retained_outputs_preserved": True},
+                   "retained_outputs": [archive.selector.identity(path, self.s) for path in files]}
+        location = self.s / "derived/retention/derived_compaction.json"
+        write_json(location, receipt)
+        self.assertEqual(archive.published_read(self.s)["markdown"]["path"], str(text.relative_to(self.s)))
+        receipt["retained_outputs"][-1] = archive.selector.identity(self.published, self.s)
+        write_json(location, receipt)
+        with self.assertRaisesRegex(ValueError, "publication_not_retained"):
+            archive.published_read(self.s)
+
+    def test_changed_selection_roster_or_missing_unarchived_audio_is_not_history(self):
+        self.publish_history()
+        for relative in (archive.view.STRICT, archive.selector.DEFAULT_ROSTER):
+            path = self.s / relative
+            write_json(path, {"state": "selected", "selected_profile": "another"})
+            with self.assertRaises(archive.PublicationError):
+                archive.published_read(self.s)
+            path.unlink()
+        (self.s / "audio/mic/000001.caf").unlink()
+        with self.assertRaisesRegex(archive.PublicationError, "compaction_unverified"):
+            archive.published_read(self.s)
+
+    def test_interrupted_publication_never_replaces_outcome_with_an_uncommitted_pointer(self):
+        self.publish_history()
+        v = archive.view
+        outcome = v.read(self.outcome_path)
+        pending = v.materialize(self.s, outcome)
+        self.assertNotEqual(pending["generation"], self.pub["generation"])
+        with self.assertRaisesRegex(archive.PublicationError, "publication_generation_conflict"):
+            archive.published_read(self.s)
+        write_json(self.outcome_path, {**outcome, "transcript_read_view": pending,
+                                      "summary": {"transcript_path": pending["path"]}})
+        self.assertEqual(archive.published_read(self.s)["markdown"]["path"], pending["path"])
+
+    def test_legacy_outcome_must_commit_the_same_reading_generation(self):
+        v = archive.view
+        outcome = v.read(self.outcome_path)
+        reference = outcome.pop("transcript_read_view")
+        legacy = {key: reference[key] for key in ("path", "status", "generation")}
+        for ref in (legacy, reference):
+            current = {**outcome, "transcript_read_view": ref}
+            self.assertEqual(v.verified_path(self.s, current), self.s / reference["path"])
+        self.assertIsNone(v.verified_path(self.s, outcome))
+        for change in ({"generation": "0" * 64}, {"status": "blocked"}, {"path": "other.md"},
+                       {"pointer_sha256": "0" * 64}):
+            stale = {**outcome, "transcript_read_view": {**legacy, **change}}
+            self.assertIsNone(v.verified_path(self.s, stale))
+
+    def test_committed_publication_is_display_only(self):
+        self.publish_history()
+        self.assertEqual(archive.published_read(self.s)["markdown"]["path"], self.pub["path"])
+        self.assertFalse(archive.verify(self.s))
+        self.assertFalse(archive.verified_read_view(self.s, self.pub["generation"]))
+        self.assertIsNone(archive.view.verified_path(self.s, archive.view.read(self.outcome_path)))
+        self.assertEqual(self.apply()[1], 2)
+        self.assertTrue((self.s / "audio/mic/000001.caf").is_file())
+        self.assertEqual(archive.published_read(self.s)["state"], "provisional")
+
+    def test_historical_pair_does_not_use_a_directory_scan(self):
+        self.publish_history()
+        for path, key, wrong in (
+            (self.outcome_path, "session", "sessions/another-meeting"),
+            (self.outcome_path, "selected_profile", "another-profile"),
+            (self.readiness, "session_id", "another-meeting"),
+            (self.readiness, "use_gate", "pass"),
+            (self.pointer, "generation", "0" * 64),
+            (self.pointer, "markdown", {"path": "../transcript.md"}),
+            (self.s / archive.view.PROVISIONAL, "state", "unavailable"),
+            (self.s / archive.view.PROVISIONAL, "semantic_fingerprint", "0" * 64),
+        ):
+            with self.subTest(path=path.name, key=key):
+                before = path.read_bytes()
+                write_json(path, {**archive.view.read(path), key: wrong})
+                with self.assertRaises((ValueError, KeyError)):
+                    archive.published_read(self.s)
+                path.write_bytes(before)
+        for path in (self.published, self.published.with_suffix(".json"), self.pointer, self.template,
+                     self.progress, self.s / "transcript.md", self.s / "dialogue.json"):
+            with self.subTest(path=path.name):
+                before = path.read_bytes()
+                path.write_bytes(before + b" ")
+                with self.assertRaises(ValueError):
+                    archive.published_read(self.s)
+                path.write_bytes(before)
+        self.pointer.unlink()
+        with self.assertRaises(FileNotFoundError):
+            archive.published_read(self.s)
+
+    def test_no_following_symlinks_even_with_identical_contents(self):
+        self.publish_history()
+        for path in (self.published, self.pointer, self.template, self.s / archive.view.PROVISIONAL):
+            with self.subTest(path=path.name):
+                copy = self.s.parent / ("external-" + path.name)
+                path.rename(copy)
+                path.symlink_to(copy)
+                with self.assertRaises(ValueError):
+                    archive.published_read(self.s)
+                path.unlink()
+                copy.rename(path)
+        self.assertEqual(archive.published_read(self.s)["state"], "provisional")
+
+    def remove_fixture_speaker_turns(self):
+        path = self.s / "dialogue.json"
+        dialogue = archive.view.read(path)
+        del dialogue["utterances"][0]["speaker_turns"]
+        write_json(path, dialogue)
+
+    def test_unknown_parent_does_not_authorize_numbered_child_voices(self):
+        self.publish_history(with_evidence=False)
+        self.assertIn(b"remote_speaker_01", self.published.read_bytes())
+        with self.assertRaisesRegex(ValueError, "read_view_unexpected_speaker"):
+            archive.published_read(self.s)
+
+    def test_inconsistent_unknown_archive_preserves_both_tracks(self):
+        self.publish_old_version(with_evidence=False)
+        manifest, code = self.apply()
+        self.assertEqual(code, 2)
+        self.assertIn("cannot_preserve_read_view:read_view_unexpected_speaker", manifest["eligibility"]["blockers"])
+        for channel in ("mic", "remote"):
+            self.assertTrue((self.s / f"audio/{channel}/000001.caf").is_file())
+
+    def test_legacy_pair_replays_markdown_instead_of_trusting_rehashed_pointer(self):
+        self.remove_fixture_speaker_turns()
+        self.publish_history(bound=False, with_evidence=False)
+        self.assertEqual(archive.published_read(self.s)["state"], "unavailable")
+        self.published.write_text("## 00:01 remote_speaker_10\n")
+        pointer = archive.view.read(self.pointer)
+        pointer["markdown"].update(sha256=archive.view.sha(self.published), bytes=self.published.stat().st_size)
+        write_json(self.pointer, pointer)
+        with self.assertRaisesRegex(ValueError, "publication_markdown_mismatch"):
+            archive.published_read(self.s)
+
+    def test_manual_decision_supersedes_history_even_when_progress_is_stale(self):
+        self.publish_history()
+        self.decisions.write_bytes(self.template.read_bytes())
+        with self.assertRaisesRegex(ValueError, "review_input_changed"):
+            archive.published_read(self.s)
+        self.refresh_answers()
+        self.assertEqual(archive.published_read(self.s)["state"], "provisional")
+        answer = json.loads(self.template.read_bytes())
+        answer.update(decision="keep_me", status="done")
+        self.decisions.write_text(json.dumps(answer) + "\n")
+        self.refresh_answers()
+        with self.assertRaisesRegex(ValueError, "review_decisions_changed"):
+            archive.published_read(self.s)
+
+    def refresh_answers(self):
+        snapshot = archive.view.review.queue_snapshot([json.loads(self.decisions.read_bytes())],
+                                                      self.template, self.decisions)
+        write_json(self.progress, {"queue_snapshot": snapshot})
+        write_json(self.readiness, {**archive.view.read(self.readiness), "review_queue_snapshot": snapshot})
+
+    @unittest.skipUnless(BIN.is_file(), "built CLI required for end-to-end transcript read")
+    def test_cli_default_reads_history_but_never_overrides_explicit_aggregate(self):
+        self.publish_history()
+        cmd = [str(BIN), "transcript", str(self.s), "--sessions-root", str(self.s.parent)]
+        env = {**os.environ, "MURMURMARK_HOME": str(ROOT), "MURMURMARK_PYTHON": sys.executable}
+
+        def invoke(*args):
+            return subprocess.run([*cmd, *args], env=env, cwd=ROOT, capture_output=True, check=True)
+
+        aggregate = self.s / "derived/transcript-simple/whisper-cpp/resolved/transcript.fixture.md"
+        aggregate.parent.mkdir(parents=True, exist_ok=True)
+        aggregate.write_bytes((self.s / "transcript.md").read_bytes())
+        before = {p: archive.view.sha(p) for p in self.s.rglob("*") if p.is_file()}
+        path = invoke("--path-only")
+        self.assertEqual((ROOT / path.stdout.decode().strip()).resolve(), self.published)
+        self.assertIn(b"historical publication:", path.stderr)
+        self.assertIn(b"current_evidence: false", invoke().stdout)
+        opened = subprocess.run([cmd[0], "open", *cmd[2:], "--kind", "transcript", "--path-only"],
+                                env=env, cwd=ROOT, capture_output=True, check=True)
+        self.assertEqual(opened.stdout, path.stdout)
+        self.assertIn(b"historical publication:", opened.stderr)
+        self.assertIn(b"historical provisional", invoke("--historical", "--path-only").stderr)
+        self.assertEqual(invoke("--cat").stdout, self.published.read_bytes())
+        for flags in (["--aggregate"], ["--profile", "fixture"]):
+            explicit = invoke(*flags, "--path-only")
+            self.assertNotIn(b"historical publication:", explicit.stderr)
+            self.assertEqual((ROOT / explicit.stdout.decode().strip()).resolve(), aggregate)
+        self.assertEqual(before, {p: archive.view.sha(p) for p in self.s.rglob("*") if p.is_file()})
+        self.decisions.write_text('{"decision":"keep_me"}\n')
+        stale = invoke("--path-only")
+        self.assertNotIn(b"historical publication:", stale.stderr)
+        self.assertEqual((ROOT / stale.stdout.decode().strip()).resolve(), aggregate)
+
+    @unittest.skipUnless(BIN.is_file(), "built CLI required for end-to-end transcript read")
+    def test_open_cannot_bypass_a_rejected_publication_via_readiness(self):
+        self.publish_history()
+        aggregate = self.s / "derived/transcript-simple/whisper-cpp/resolved/transcript.fixture.md"
+        aggregate.parent.mkdir(parents=True, exist_ok=True)
+        aggregate.write_bytes((self.s / "transcript.md").read_bytes())
+        foreign = self.s.parent / "other-session.md"
+        foreign.write_text("Another meeting")
+        self.pointer.unlink()
+        env = {**os.environ, "MURMURMARK_HOME": str(ROOT), "MURMURMARK_PYTHON": sys.executable}
+
+        def invoke(cmd, *flags):
+            return subprocess.run([BIN, cmd, self.s, "--sessions-root", self.s.parent, *flags],
+                                  env=env, cwd=ROOT, capture_output=True)
+
+        readiness = archive.view.read(self.readiness)
+        for stale in (self.published, foreign):
+            with self.subTest(path=stale.name):
+                readiness["outputs"]["transcript"]["path"] = str(stale)
+                write_json(self.readiness, readiness)
+                opened = invoke("open", "--kind", "transcript", "--cat")
+                self.assertEqual(opened.returncode, 0, opened.stderr)
+                self.assertEqual(opened.stdout, aggregate.read_bytes())
+                self.assertNotIn(b"historical publication:", opened.stderr)
+        aggregate.unlink()
+        aggregate.symlink_to(foreign)
+        for args in (("transcript",), ("transcript", "--aggregate"), ("open", "--kind", "transcript")):
+            with self.subTest(flags=args):
+                refused = invoke(*args, "--cat")
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertEqual(refused.stdout, b"")
+
     def test_legacy_replay_preserves_but_does_not_promote(self):
         self.publish_old_version()
         command = [sys.executable, str(ROOT / "scripts/verify-transcript-read-view.py"),
@@ -249,6 +512,7 @@ class ArchivedReadViewTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), data)
 
     def test_legacy_absence_stays_unavailable(self):
+        self.remove_fixture_speaker_turns()
         view = archive.view
         template = self.s / view.PLAN / "review_decisions.template.jsonl"
         decisions = self.s / view.PLAN / "review_decisions.jsonl"
@@ -262,6 +526,20 @@ class ArchivedReadViewTests(unittest.TestCase):
         self.assertEqual(archive.view.read(self.outcome_path)["speaker_resolution"]["state"], "unavailable")
         decisions.unlink()
         self.assertFalse(archive.verified_read_view(self.s, self.pub["generation"]))
+
+    def test_receipt_alone_cannot_override_new_speaker_decisions(self):
+        self.publish_old_version()
+        self.assertEqual(self.apply()[1], 0)
+        generation = self.pub["generation"]
+        self.assertTrue(archive.verified_read_view(self.s, generation))
+        for relative in (archive.selector.DEFAULT_ROSTER, archive.view.STRICT):
+            with self.subTest(path=relative):
+                path = self.s / relative
+                self.assertFalse(path.exists())
+                write_json(path, {"state": "selected"})
+                self.assertFalse(archive.verified_read_view(self.s, generation))
+                path.unlink()
+                self.assertTrue(archive.verified_read_view(self.s, generation))
 
     def test_legacy_changed_manifest_or_queue_preserves_audio(self):
         self.publish_old_version()
@@ -328,6 +606,7 @@ class ArchivedReadViewTests(unittest.TestCase):
         result = subprocess.run([*cmd, "--cat"], env=env, cwd=ROOT, capture_output=True, check=True)
         self.assertTrue(result.stdout.endswith((self.s / self.pub["path"]).read_bytes()))
         self.assertIn(b"audio was archived", result.stderr)
+        self.assertIn(b"historical publication:", result.stderr)
         self.assertIn(b"attribution is provisional", result.stderr)
 
     def test_verified_provisional_publication_survives_only_as_the_same_generation(self):

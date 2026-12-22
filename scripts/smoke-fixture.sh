@@ -668,7 +668,16 @@ echo "$open_output" | grep -q '^  selected: notes$'
 echo "$open_output" | grep -q '^  command: less '
 tail -1 <<<"$open_output" | grep -q '^next: less '
 "$bin" open "$session" --kind verdict --cat | grep -q '# Quality Verdict'
-"$bin" open latest --sessions-root "$workdir" --kind transcript --command-only | grep -q '^less .*/transcript.md$'
+# The report has now published a reading view. Only --aggregate still promises
+# the original role-only file checked before publication.
+read_view_path="$(jq -er '.transcript_read_view | select(.status == "current") | .path' "$session/derived/outcome/outcome.json")"
+published_transcript="$("$bin" transcript "$session" --path-only)"
+[[ "$read_view_path" == derived/transcript-rich/read-view-v1/generations/*/transcript.read.md ]]
+[[ "$published_transcript" -ef "$session/$read_view_path" ]]
+open_transcript_command="$("$bin" open latest --sessions-root "$workdir" --kind transcript --command-only)"
+[[ "$open_transcript_command" == "less $published_transcript" ]]
+"$bin" open "$session" --kind transcript --cat | cmp - "$published_transcript"
+[[ "$("$bin" transcript "$session" --aggregate --path-only)" == "$transcript_aggregate_path" ]]
 open_all_output="$("$bin" open "$session" --kind all)"
 echo "$open_all_output" | grep -q 'Transcript'
 tail -1 <<<"$open_all_output" | grep -q '^next: less '

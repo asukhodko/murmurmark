@@ -466,5 +466,10 @@ A new `keep_raw` receipt can preserve the same reading path: before removing the
 remote WAV, the compactor must verify the live speaker selection and record that WAV's exact
 path, size and SHA-256. Afterward the reader requires this binding, the remaining raw files
 at their declared sizes, and the unchanged selection and coverage evidence. A legacy
-`keep_raw` receipt without proof cannot qualify. This does not create attribution for a
-session whose selected transcript was aggregate.
+`keep_raw` receipt without proof cannot qualify as current evidence. This does not create
+attribution for a session whose selected transcript was aggregate.
+
+Separately, [historical reading](transcript-publication-read-view.md#reading-a-committed-publication-after-an-upgrade)
+can show an already committed file when its integrity and review state still match. This
+does not validate acoustic evidence, authorize another deletion, or change the 48-hour
+minimum, pins, debug protection or any eligibility check.

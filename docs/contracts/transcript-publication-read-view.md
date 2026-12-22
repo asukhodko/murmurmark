@@ -1,13 +1,13 @@
 # Transcript Publication Read View
 
-Updated: 2026-12-21. Scope: selected, provisional, unavailable and fallback reading projections.
+Updated: 2026-12-22. Scope: selected, provisional, unavailable and fallback reading projections.
 The frozen strict publisher, primary ASR producer, base dialogue and policies are unchanged.
 
 ## Selected Reading Projection
 
 After independently verifying the existing speaker selection, `evaluate-outcome.py` publishes
 `derived/transcript-rich/read-view-v1/generations/<digest>/transcript.read.json/.md`. The default
-`murmurmark transcript` selects this projection only while source identities, current outcome,
+`murmurmark transcript` treats this projection as current only while source identities, current outcome,
 queue snapshot and renderer identities agree. For a relocated installation, the read view
 checks the complete set of queue scripts by filename and digest in one directory. Session
 inputs must still match in place. A supported predecessor of the renderer requires byte-exact
@@ -32,6 +32,44 @@ and both file hashes. It reports historical status and digest on stderr. This ch
 integrity, not current eligibility, identity or export. Without a receipt there is no recovery
 by filename. For attributed publications, `--cat` sends file bytes to stdout and CLI
 warnings to stderr. Legacy role-only Markdown still gets an inline warning if capture was incomplete.
+
+### Reading a committed publication after an upgrade
+
+The default reader and `open --kind transcript` prefer the verified current view. If only
+its source is readable, a generation verified at compaction may restore review annotations
+for that same speaker selection. The display-only `--published-read` verifier recovers a
+missing read; it cannot replace a readable selection. A historical result has `publication: historical`,
+`published_speaker_state` and `current_evidence: false` in the transcript summary. Each CLI
+form warns on stderr. `--path-only` prints only the selected path. No inference, migration,
+write, directory search or guess from filenames is permitted. Explicit `--historical` remains
+a separate inspection of provisional receipts; it need not refer to the same generation.
+
+* The saved outcome must select this session, profile, source and generation. Verify the
+  semantic fingerprint, roster, selected dialogue, aggregate, source JSON/Markdown and
+  committed review inputs. A newer decision, changed question, profile or selector blocks
+  recovery. A regenerated, unanswered sheet is equivalent only if byte-identical to the
+  unchanged template, all ordered question IDs are still pending and the full JSON replays.
+* The SHA-256 of the reading JSON names the generation. New outcomes also record
+  `transcript_read_view.pointer_sha256`, binding both files to the committed pointer.
+  Until the outcome agrees, a new pointer is not a committed pair. For earlier outcomes
+  without that digest, reproduce the saved Markdown byte for byte from the bound JSON.
+  Historical code identifiers are provenance, never paths to execute.
+* Before reading views existed, require a successful compaction receipt retaining the exact
+  selected Markdown, session, outcome, readiness and dialogue. Validate the selector and
+  companion JSON even when the audio is gone. For non-compacted sessions with a reading
+  view, require the recorded tracks at the declared sizes. Never infer deletion from absence.
+* If the speaker state is `unavailable`, remote turns, including nested turns, must remain
+  `remote_speaker_unknown`. A conflicting assignment blocks archival and historical reading.
+* If these checks fail, use the normal verified fallback or the role-only transcript.
+  Both `open --kind transcript` and `transcript` resolve that fallback from the profile's
+  canonical filename inside the session. A readiness output path cannot reopen a rejected
+  generation or another session. Do not follow symlinks to an aggregate transcript.
+  `status`, `outcome`, review, processing, retention and guarded export do not use this
+  historical fallback. Matching bytes prove continuity of a publication, not speaker identity.
+
+[Corpus check and limitations](../project/2026-12-22-durable-attributed-transcript.md).
+
+### Current review annotations
 
 The projection uses every currently pending question from the fingerprint-bound review snapshot,
 including questions created after the original source quality flags. Markdown links each question

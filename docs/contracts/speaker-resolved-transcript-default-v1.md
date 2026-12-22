@@ -4,7 +4,8 @@ Status: strict `PROMOTE`; provisional ordinary-read fallback enabled
 
 Speaker-Resolved Transcript Default v1 selects the promoted Remote Speaker Coverage v3 view for a
 session only when its complete evidence lineage is current. It never rewrites words, roles,
-timestamps or ordering. Unsupported remote words remain aggregate `Colleagues`.
+timestamps or ordering. Unsupported turns remain `remote_speaker_unknown` in attributed
+reading views. `Colleagues` denotes the role-only fallback.
 
 ## Selection Inputs
 
@@ -57,7 +58,7 @@ For `murmurmark transcript SESSION` with profile `auto`:
 
 1. Validate existing strict/provisional selections with `--verify-only`. Reading never runs inference
    or publishes files. A missing publication is handled by the ordinary aggregate fallback.
-2. Return the v3 Markdown when state is `selected`.
+2. For `selected`, prefer its verified reading view and otherwise use the v3 Markdown.
 3. If the strict selector falls back, use the already published provisional view. Its explicit
    materialization can run current fingerprint-bound v1 evidence with the global coverage floor
    removed, unless `--cached-only` is set. Strict clusters keep their original gates. The read-only
@@ -82,7 +83,9 @@ without speaker claims.
 Evidence Handoff v2 and guarded export continue to consume only strict `selected` or exact aggregate
 bytes; provisional evidence cannot silently become a verified external claim. The ordinary
 `transcript`, `status`, `outcome` and meeting handoff use the provisional read view when strict
-selection fails and expose its state, coverage and strict fallback reason.
+selection fails and expose its state, coverage and strict fallback reason. Only the human-facing
+transcript readers additionally check a [historical publication](transcript-publication-read-view.md#reading-a-committed-publication-after-an-upgrade)
+before falling back to aggregate. A stored speaker state is not a current selection.
 
 The meeting lifecycle refreshes this selector after readiness changes and automatic review. The
 refresh uses the final selected transcript profile; it runs before `outcome` is rebuilt. If the

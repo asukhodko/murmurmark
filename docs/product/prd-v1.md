@@ -171,8 +171,9 @@ recall `0`, closing `ADVANCE_SEGMENTATION` and opening a bounded boundary experi
 Frozen Boundary and Minority-Voice Segmentation v1 subsequently closed `KEEP_COVERAGE_V3`: real
 boundary precision `0.044688`, speaker-count ratio `0.5`, minority recall `0.017161`, exact word
 conservation and byte-exact replay. The fresh rebaseline is complete. The [current goal](../project/current-goal.md)
-is **Durable Attributed Transcript & Archive Recovery v1**. Distinguish the integrity of a published transcript
-from current speaker qualification, access to the audio, open review questions and export eligibility.
+is **Modern Remote Diarization v1**, starting with independent references and a fixed Coverage v3 baseline.
+[Publication integrity](../project/2026-12-22-durable-attributed-transcript.md) remains distinct from
+speaker accuracy, access to audio, unresolved review and export eligibility.
 Notes, external writes and UI remain optional.
 
 Detailed experiment metrics through 2026-07-19 are preserved under `docs/history/`.

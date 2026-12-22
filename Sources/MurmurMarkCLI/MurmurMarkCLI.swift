@@ -2757,6 +2757,19 @@ enum OpenCommands {
         if kind == "readiness" {
             return existing(session.appendingPathComponent("derived/readiness/session_readiness.md"))
         }
+        if kind == "transcript" {
+            let profile = (try? TranscriptCommands.selectedProfile("auto", session: session))
+                ?? string(payload["selected_profile"]) ?? "current"
+            if let selection = SpeakerResolvedTranscriptState.forReading(session, profile: profile).selection {
+                if let warning = selection.readViewWarning {
+                    fputs("warning: \(warning)\n", stderr)
+                }
+                return selection.transcript
+            }
+            // A stale readiness path must not reopen a rejected publication.
+            guard let url = try? TranscriptCommands.transcriptURL(profile: profile, session: session) else { return nil }
+            return existing(url)
+        }
         let outputKey = outputKey(for: kind)
         let outputs = payload["outputs"] as? [String: Any] ?? [:]
         if let outputKey,
@@ -2780,13 +2793,10 @@ enum OpenCommands {
     private static func fallbackURL(for kind: String, session: URL, profile: String) -> URL? {
         let suffix = profile == "current" ? "" : ".\(profile)"
         let synthesis = session.appendingPathComponent("derived/synthesis-simple/extractive")
-        let resolved = session.appendingPathComponent("derived/transcript-simple/whisper-cpp/resolved")
         let direct: URL
         switch kind {
         case "notes":
             direct = synthesis.appendingPathComponent("notes\(suffix).md")
-        case "transcript":
-            direct = resolved.appendingPathComponent(profile == "current" ? "transcript.md" : "transcript\(suffix).md")
         case "verdict":
             direct = synthesis.appendingPathComponent("quality_verdict\(suffix).md")
         case "review_items":
@@ -2815,8 +2825,6 @@ enum OpenCommands {
         switch kind {
         case "notes":
             return "notes"
-        case "transcript":
-            return "transcript"
         case "verdict":
             return "quality_verdict"
         case "review_items":
@@ -6040,6 +6048,8 @@ enum EvidenceHandoffState {
 enum SpeakerResolvedTranscriptState {
     static let schema = "murmurmark.speaker_resolved_transcript_selection/v1"
     static let provisionalSchema = "murmurmark.provisional_speaker_transcript_selection/v1"
+    private static let historyNotice = "historical publication: integrity verified; not current speaker evidence; "
+        + "review and export decisions are unchanged"
 
     struct Selection {
         let payload: [String: Any]
@@ -6048,6 +6058,7 @@ enum SpeakerResolvedTranscriptState {
         let speakerProfile: String
         let fallbackReason: String?
         var readViewWarning: String?
+        var historical = false
     }
 
     static func verified(_ session: URL) -> Selection? {
@@ -6078,8 +6089,9 @@ enum SpeakerResolvedTranscriptState {
                allowedExitCodes: [0, 2]
            )) == 0 {
             var result = readingProjection(session, source: archived, python: python)
-            let warning = "derived audio was archived; showing the preserved speaker transcript, without a new audio audit"
-            result.readViewWarning = [result.readViewWarning, warning].compactMap { $0 }.joined(separator: "; ")
+            result.historical = true
+            result.readViewWarning = [historyNotice, "derived audio was archived", result.readViewWarning]
+                .compactMap { $0 }.joined(separator: "; ")
             return result
         }
         let provisionalScript = PathURLs.fileURL("scripts/materialize-provisional-speaker-transcript.py")
@@ -6093,6 +6105,56 @@ enum SpeakerResolvedTranscriptState {
             return readingProjection(session, source: provisional, python: python)
         }
         return strict.map { readingProjection(session, source: $0, python: python) }
+    }
+
+    // Coverage can still verify the source after audio cleanup, but only the
+    // archived reading view carries the full set of verified review annotations.
+    static func preferredPublication(current: Selection?, preserved: Selection?) -> Selection? {
+        guard let current, current.state != "fallback" else { return preserved }
+        guard current.readViewWarning != nil, let preserved, current.state == preserved.state,
+              let fingerprint = current.payload["semantic_fingerprint"] as? String,
+              preserved.payload["semantic_fingerprint"] as? String == fingerprint
+        else { return current }
+        return preserved
+    }
+
+    // Only human-facing readers use this fallback. Processing, review and export
+    // must continue to ask verified(_:) for current evidence.
+    static func forReading(_ session: URL, profile: String) -> (selection: Selection?, reason: String?) {
+        let current = verified(session).flatMap {
+            $0.payload["selected_profile"] as? String == profile ? $0 : nil
+        }
+        // Only a generation verified at compaction may restore annotations
+        // over a readable source. Older receipts recover missing reads only.
+        let archive = archivedReadView(session).flatMap {
+            $0.payload["selected_profile"] as? String == profile ? $0 : nil
+        }
+        if let selected = preferredPublication(current: current, preserved: archive) {
+            return (selected, nil)
+        }
+        guard FileManager.default.fileExists(atPath: session.appendingPathComponent("derived/outcome/outcome.json").path)
+        else { return (current, nil) }
+        let script = PathURLs.fileURL("scripts/verify-archived-speaker-selection.py")
+        guard let python = try? PythonRuntime.resolve(),
+              let output = try? Tooling.runPathCapturing(python, [script.path, session.path, "--published-read"]),
+              let result = try? JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any]
+        else { return (current, "publication_verifier_unavailable") }
+        if let reason = result["error"] as? String {
+            return (current, reason)
+        }
+        guard result["profile"] as? String == profile else { return (current, "publication_profile_changed") }
+        let state = result["state"] as? String
+        let source = state == "selected" ? selection(session) : provisionalSelection(session)
+        guard let source, source.state == state,
+              source.payload["selected_profile"] as? String == profile,
+              let fingerprint = result["fingerprint"] as? String,
+              source.payload["semantic_fingerprint"] as? String == fingerprint,
+              let row = result["markdown"] as? [String: Any],
+              let url = identityURL(row, session: session)
+        else { return (current, "publication_changed_while_reading") }
+        return (Selection(payload: source.payload, transcript: url, state: source.state,
+                          speakerProfile: source.speakerProfile, fallbackReason: source.fallbackReason,
+                          readViewWarning: historyNotice, historical: true), nil)
     }
 
     // Read-only publication: do not use this receipt as speaker evidence for processing or export.
@@ -6121,7 +6183,7 @@ enum SpeakerResolvedTranscriptState {
         else { return nil }
         return Selection(payload: source.payload, transcript: url, state: state, speakerProfile: source.speakerProfile,
                          fallbackReason: source.fallbackReason,
-                         readViewWarning: "derived audio was archived; showing the preserved transcript without a new audio audit")
+                         readViewWarning: historyNotice + "; derived audio was archived", historical: true)
     }
 
     private static func readingProjection(_ session: URL, source: Selection, python: URL) -> Selection {
@@ -6228,6 +6290,7 @@ enum SpeakerResolvedTranscriptState {
         let root = session.standardizedFileURL.path + "/"
         let url = session.appendingPathComponent(raw).standardizedFileURL
         guard url.path.hasPrefix(root),
+              url.resolvingSymlinksInPath().path == session.resolvingSymlinksInPath().appendingPathComponent(raw).path,
               let data = try? Data(contentsOf: url),
               (row["bytes"] as? NSNumber)?.intValue == data.count
         else {
@@ -6702,21 +6765,22 @@ enum TranscriptCommands {
             fallbackReason = selection.fallbackReason
         } else if aggregate {
             profile = try selectedProfile(requestedProfile, session: session)
-            url = transcriptURL(profile: profile, session: session)
+            url = try transcriptURL(profile: profile, session: session)
             kind = "aggregate_colleagues"
         } else {
             profile = try selectedProfile(requestedProfile, session: session)
-            if requestedProfile == "auto",
-               let selection = SpeakerResolvedTranscriptState.archivedReadView(session) ?? SpeakerResolvedTranscriptState.verified(session) {
+            let reading = requestedProfile == "auto"
+                ? SpeakerResolvedTranscriptState.forReading(session, profile: profile) : nil
+            if let selection = reading?.selection {
                 speakerSelection = selection
                 url = selection.transcript
                 kind = selection.speakerProfile
-                fallbackReason = selection.fallbackReason
+                fallbackReason = reading?.reason ?? selection.fallbackReason
             } else {
-                url = transcriptURL(profile: profile, session: session)
+                url = try transcriptURL(profile: profile, session: session)
                 kind = "aggregate_colleagues"
                 if requestedProfile == "auto" {
-                    fallbackReason = "speaker_selector_unavailable"
+                    fallbackReason = reading?.reason ?? "speaker_selector_unavailable"
                 }
             }
         }
@@ -6794,7 +6858,13 @@ enum TranscriptCommands {
             print("  capture_complete: true")
         }
         if let speakerSelection {
-            print("  speaker_resolution_state: \(speakerSelection.state)")
+            if speakerSelection.historical {
+                print("  publication: historical")
+                print("  published_speaker_state: \(speakerSelection.state)")
+                print("  current_evidence: false")
+            } else {
+                print("  speaker_resolution_state: \(speakerSelection.state)")
+            }
             if let ratio = SpeakerResolvedTranscriptState.attributedRemoteSpeechRatio(speakerSelection) {
                 print(String(format: "  speaker_attribution_coverage: %.2f%%", ratio * 100))
                 print("  speaker_attribution_coverage_unit: remote_speech_seconds")
@@ -7035,7 +7105,7 @@ enum TranscriptCommands {
         return url
     }
 
-    private static func selectedProfile(_ requested: String, session: URL) throws -> String {
+    fileprivate static func selectedProfile(_ requested: String, session: URL) throws -> String {
         if requested != "auto" {
             return requested
         }
@@ -7052,19 +7122,24 @@ enum TranscriptCommands {
                 return profile
             }
         }
-        let current = transcriptURL(profile: "current", session: session)
+        let current = try transcriptURL(profile: "current", session: session)
         if FileManager.default.fileExists(atPath: current.path) {
             return "current"
         }
         throw CLIError("selected transcript profile is unknown; run `murmurmark synthesize \(PathDisplay.display(session))`")
     }
 
-    private static func transcriptURL(profile: String, session: URL) -> URL {
-        let resolved = session.appendingPathComponent("derived/transcript-simple/whisper-cpp/resolved")
-        if profile == "current" {
-            return resolved.appendingPathComponent("transcript.md")
+    fileprivate static func transcriptURL(profile: String, session: URL) throws -> URL {
+        guard !profile.isEmpty, !profile.contains("/"), !profile.utf8.contains(0) else {
+            throw CLIError("invalid transcript profile")
         }
-        return resolved.appendingPathComponent("transcript.\(profile).md")
+        let suffix = profile == "current" ? "" : ".\(profile)"
+        let relative = "derived/transcript-simple/whisper-cpp/resolved/transcript\(suffix).md"
+        let url = session.appendingPathComponent(relative)
+        guard url.resolvingSymlinksInPath().path == session.resolvingSymlinksInPath().appendingPathComponent(relative).path else {
+            throw CLIError("unsafe aggregate transcript path")
+        }
+        return url
     }
 
     private static func verdictJSONPath(session: URL, profile: String) -> URL {
@@ -7105,10 +7180,13 @@ enum TranscriptCommands {
         usage: murmurmark transcript ./session|latest [--profile auto|current|NAME]
                               [--aggregate|--rich [--reviewed-speakers]] [--path-only|--cat]
                               [--sessions-root ./sessions]
+               murmurmark transcript ./session --historical [--generation SHA256] [--path-only|--cat]
 
-        Resolves the current handoff and selects verified session-local speaker evidence by default.
-        When strict gates do not pass, returns a disclaimer-bearing provisional attribution view.
-        Unsupported remote words are marked remote_speaker_unknown instead of silently becoming Colleagues.
+        Reads a current verified transcript first, including its provisional or unknown labels.
+        If only an intact past publication remains, reports historical status on stderr.
+        History does not update speaker evidence, review decisions or export permissions.
+        Use --historical to inspect a particular provisional receipt without making it current.
+        Without a verifiable publication the reader falls back to the role-only transcript.
         Use --aggregate for the exact role-only transcript without remote speaker cluster labels.
         Use --rich for the compatible diagnostic speaker-resolution path.
         Add --reviewed-speakers to request explicit session-local labels. Missing, incomplete or

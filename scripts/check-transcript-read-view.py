@@ -67,6 +67,7 @@ def main():
             rows, question, outcome = fixture(session, state)
             before = (session / "dialogue.json").read_bytes()
             result = V.materialize(session, outcome)
+            outcome["transcript_read_view"] = result
             path = V.verified_path(session, outcome)
             assert path == session / result["path"]
             assert V.verified_path(session, outcome, expected_generation=result["generation"]) == path
@@ -154,14 +155,14 @@ def main():
             decisions.write_text(json.dumps(historical) + "\n")
             snapshot = V.review.queue_snapshot([question, historical], session / V.PLAN / "review_decisions.template.jsonl", decisions)
             write(progress, {"queue_snapshot": snapshot})
-            V.materialize(session, outcome)
+            outcome["transcript_read_view"] = V.materialize(session, outcome)
             assert "historical_open" in V.verified_path(session, outcome).read_text()
             assert len(V.questions(session, "fixture")[0]) == 2
             historical["input_profile"] = "previous_profile"
             decisions.write_text(json.dumps(historical) + "\n")
             write(progress, {"queue_snapshot": V.review.queue_snapshot([question, historical],
                             session / V.PLAN / "review_decisions.template.jsonl", decisions)})
-            V.materialize(session, outcome)
+            outcome["transcript_read_view"] = V.materialize(session, outcome)
             text = V.verified_path(session, outcome).read_text()
             assert "historical_open" in text.split("## Review Questions")[1]
             assert "historical_open" not in text.split("## Review Questions")[0]
@@ -172,10 +173,10 @@ def main():
                                                session / V.PLAN / "review_decisions.jsonl")
             write(progress, {"queue_snapshot": snapshot})
             assert V.verified_path(session, outcome) is None
-            V.materialize(session, outcome)
+            outcome["transcript_read_view"] = V.materialize(session, outcome)
             assert "later_check" not in V.verified_path(session, outcome).read_text()
             progress.write_text("{}")
-            V.materialize(session, outcome)
+            outcome["transcript_read_view"] = V.materialize(session, outcome)
             missing = V.verified_path(session, outcome).read_text()
             assert "unavailable_or_stale" in missing and "open questions: unknown" in missing
             assert "source_flag" in missing

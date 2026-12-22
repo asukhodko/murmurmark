@@ -83,9 +83,8 @@ holdout runtime replays timed out fail-open, and one holdout gained an effective
 follow-up prefilter classified all `783` rows and removed that order regression. All `65` frozen
 negative controls remain rejected, but one new candidate is post-hoc probable ASR noise; none of the
 three holdouts passed runtime gates, with `20` fail-open timeouts and p95 up to `42.634s`.
-Near-realtime output therefore remains shadow-only. The bounded product
-question is now how much authoritative batch order/boundary review can be closed safely from existing
-source segments and audio evidence.
+Near-realtime output therefore remains shadow-only. The subsequent chronology checks used
+source segments and audio evidence to reduce authoritative batch order and boundary review.
 
 A fresh complete group-session revalidation confirmed durable capture, exact chunk completion,
 speaker-resolved review materialization and zero actionable review lanes after digital decisions. It
@@ -93,8 +92,8 @@ also left roughly 15% of remote speech explicit unknown and reproduced dense-ove
 Three stale-state defects found in that run are now closed: reviewed profiles refresh speaker
 selection, reviewed quality no longer inherits cleanup-only harmful seconds, and a recovered deferred
 stage clears its old error. That historical run did not cover mixed keep/drop review or changed
-remote eligibility. September sessions reproduced publication and lifecycle defects; these now
-precede remote-boundary, minority-turn and lexical improvements in the repair plan.
+remote eligibility. September sessions reproduced publication and lifecycle defects that led to
+the publication and storage checks below.
 
 ## Why This Exists
 
@@ -528,6 +527,10 @@ is selected only while every source/output hash and the qualified algorithm hash
 
 ## Current Executable Goal
 
+**[Modern Remote Diarization v1](current-goal.md)** starts with an independent benchmark.
+Compare speaker attribution on the same words and intervals. [Archive recovery](2026-12-22-durable-attributed-transcript.md)
+restored all 73 missing publications, but does not measure whether the assignments were correct.
+
 The [archive compatibility check](2026-12-21-archive-compatibility.md) verified 19 unchanged
 publications and rejected one with changed review inputs. It does not certify attribution.
 Audit lost words between raw ASR and publication separately from acoustic
@@ -564,9 +567,9 @@ Local mic multi-speaker остаётся условной веткой и отк
 7. **Adaptive Reference Alignment v1** closed with `DO_NOT_PROMOTE`. All 11 ASR inputs were unchanged.
 8. **Bounded Evidence Compute v1** and **Overlap-Aware ASR Chunk Reconciliation v1** closed with
    `DO_NOT_PROMOTE`. Neither end-to-end speedup nor reader-visible duplicate removal was established.
-9. **Durable Attributed Transcript & Archive Recovery v1** is current. [Recover published labels](2026-12-22-durable-attributed-transcript.md)
-   without authorizing stale evidence for processing or export.
-10. **Modern Remote Diarization v1** begins with **Transcript Quality Benchmark v1**: hold out entire
+9. **Durable Attributed Transcript & Archive Recovery v1** is complete. Verified historical publications
+   are readable without authorizing stale evidence for processing or export.
+10. **Modern Remote Diarization v1** is current. Start with **Transcript Quality Benchmark v1**: hold out entire
     meetings, separate direct human evidence from diagnostics and include unflagged speech.
     Compare overlap, cluster purity, minority recall and false assignments at fixed words and timing.
 11. **Local ASR Engine Comparison v1** compares word accuracy and timing on identical inputs. Without

@@ -308,19 +308,19 @@ fingerprint-verified Coverage v3 evidence without changing selected words. Compa
 the strict gate is shown as disclaimer-bearing `provisional`; unsupported remote speech remains
 `remote_speaker_unknown`, and `--aggregate` preserves the exact role-only fallback.
 
-Refresh or verify speaker evidence:
+Read first. Rechecking current evidence is optional; do not rebuild an archive to read it:
 ```bash
-murmurmark audit speaker-default "$SESSION"
-murmurmark audit speaker-default "$SESSION" --verify-only
 murmurmark transcript "$SESSION"
+murmurmark transcript "$SESSION" --cat
+murmurmark audit speaker-default "$SESSION" --verify-only
 ```
-The normal pipeline applies this selector to the selected transcript. `status` and `outcome` expose
-the profile, disclaimer and fallback reason. Reviewed names remain explicit session-local input;
+When reopening a [verified historical publication](docs/project/2026-12-22-durable-attributed-transcript.md),
+`transcript` warns on stderr. Use `outcome` for current restrictions. Reviewed names remain explicit;
 speaker-aware memory and notes are optional derivatives outside the critical product route.
 
-The [current goal](docs/project/current-goal.md) is **Durable Attributed Transcript & Archive Recovery v1**: preserve verified speaker labels across upgrades and compaction.
+The [current goal](docs/project/current-goal.md) is **Modern Remote Diarization v1**: freeze independent references before comparing local models with Coverage v3.
 [Bounded Evidence Compute](docs/research/2026-12-21-bounded-evidence-compute-v1.md) reduced work on fixed clips only. Production keeps its ASR producer and [median delay before FIR](docs/research/2026-12-21-adaptive-reference-alignment-v1.md).
-Use `murmurmark transcript "$SESSION" --historical --cat` to read [verified history](docs/project/2026-12-21-publication-storage.md), never to export. [Archive compatibility](docs/project/2026-12-21-archive-compatibility.md) requires exact replay with unchanged review inputs.
+Use `murmurmark transcript "$SESSION" --historical --cat` to inspect a [provisional receipt](docs/project/2026-12-21-publication-storage.md) explicitly. [Reading history](docs/contracts/transcript-publication-read-view.md) does not authorize export.
 The [selected-view repair](docs/project/2026-10-06-selected-read-view-repair.md) also adds primary/current/shadow ASR activity observations, not exact decode timings.
 ```bash
 murmurmark corpus lexical-seed-v1 progress

@@ -93,9 +93,10 @@ strict floor; they cannot enter Evidence Handoff or guarded export. `remote_spea
 genuinely unattributed speech, not one participant. If no current compatible evidence exists, state
 becomes `unavailable` and all remote speech receives that unknown label.
 
-Do not bypass stale hashes. Rebuild strict evidence with `audit speaker-default`; ordinary
-`murmurmark transcript` materializes the provisional view automatically. Use the exact role-only
-fallback only when it is explicitly needed:
+Ordinary `murmurmark transcript` checks existing files without running models or publishing.
+After an update, `publication: historical` identifies an intact earlier version. Its
+`published_speaker_state` describes that file only. Read `outcome` for current restrictions.
+Do not rebuild a session just to read it. To request the exact role-only version:
 
 ```bash
 murmurmark transcript "$SESSION" --aggregate --cat

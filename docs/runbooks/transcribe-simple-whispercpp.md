@@ -2232,23 +2232,22 @@ remote.wav -> Colleagues
 
 The ordinary auto-selected transcript now uses Remote Speaker Coverage v3 when its promoted policy,
 implementation, corpus and current session fingerprints all pass. It preserves every v2 assignment
-and recovers only unanimous bounded-frame evidence for existing anonymous speakers. Refresh and read
-the default selection with:
+and recovers only unanimous bounded-frame evidence for existing anonymous speakers.
+Read a completed session without refreshing its evidence:
 
 ```bash
-murmurmark audit speaker-default "$SESSION"
 murmurmark transcript "$SESSION"
 murmurmark transcript "$SESSION" --path-only
-
-less "$SESSION/derived/audit/remote-speaker-coverage-v3/report.md"
+murmurmark transcript "$SESSION" --cat
 ```
 
-The command is local and fail-open. Missing Resemblyzer/model/audio/token timestamps, weak frames,
-conflicting overlap or stale SHA-256 lineage produce aggregate `Colleagues`; they do not fail the
-meeting pipeline. Anonymous IDs are valid only inside the session. The ordinary selector fails open
-directly to byte-identical aggregate Markdown. Explicit `--rich` keeps the compatible diagnostic
-v3/v2/anonymous chain. Evidence Handoff v2 and guarded export copy the selected default bytes and
-record the speaker profile and fallback reason.
+Missing or conflicting evidence can leave provisional clusters or `remote_speaker_unknown`.
+When only a [verified earlier publication](../contracts/transcript-publication-read-view.md)
+can be read, the CLI warns on stderr and reports `publication: historical`. If no publication
+can be verified, it falls back to the role-only `Colleagues` transcript. Explicit `--rich`
+keeps the diagnostic v3/v2/anonymous chain. Guarded export uses only current eligible
+evidence. To recheck current strict evidence separately, use
+`murmurmark audit speaker-default "$SESSION" --verify-only`.
 
 The frozen v3 corpus covers `93.9312%` of remote speech, passes B-cubed F1 `0.962171`, pairwise
 precision `0.961675`, 5/5 internal-boundary cases and exact selected-word plus v2-label conservation.

@@ -87,9 +87,10 @@ Coverage v3 after failing precision, speaker-count and minority-recall gates. Fr
 capture closure then isolated the remaining explicit unknown. WavLM plus structural evidence safely
 recovered only 10/547 words and closed `EVIDENCE_BOUND`. The terminal-gate instrument is complete,
 but a pass on the frozen set does not guarantee coherent publication after later edits.
-The [current priority](../project/current-goal.md) is **Durable Attributed Transcript & Archive Recovery v1**.
-A reader should be able to reopen the last verifiable publication even after the software changes
-or audio expires. Reading it does not refresh evidence, resolve review or authorize export.
+The [current priority](../project/current-goal.md) is **Modern Remote Diarization v1**.
+Measure who spoke on independent references, including rare voices and overlapping speech.
+Readers can reopen a [verified historical publication](../project/2026-12-22-durable-attributed-transcript.md)
+after upgrades or audio expiry. Reading it does not refresh evidence, resolve review or authorize export.
 
 ## Core User Jobs
 

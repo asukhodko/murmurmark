@@ -198,7 +198,7 @@ def project(utterances: list[dict], pending: list[dict], queue_state: str,
     return turns
 
 
-def render(payload: dict) -> str:
+def render(payload: dict, *, audio_markers: bool = True) -> str:
     ctx = payload["basis"]["context"]
     speaker = payload["basis"]["speaker_resolution"]
     ratio = speaker.get("attributed_remote_speech_ratio")
@@ -217,7 +217,7 @@ def render(payload: dict) -> str:
         lines.extend(["> Some open questions have no matching utterance in this view; see the complete Review Questions appendix.", ""])
     # A recall island may have a candidate ID but no published utterance. Locate
     # the question in time without attaching it to somebody else's words.
-    unplaced = set(payload["unplaced_question_ids"])
+    unplaced = set(payload["unplaced_question_ids"]) if audio_markers else set()
     audio_questions = sorted((q for q in payload["questions"] if q["id"] in unplaced
                               and q["placement_state"] == "current_profile"
                               and isinstance(q.get("interval"), dict)
@@ -299,13 +299,17 @@ def materialize(session: Path, outcome: dict) -> dict:
     pointer = {"schema": SCHEMA, "basis": source_basis, "generation": generation,
                "rich": {"path": str(rich.relative_to(session)), "sha256": sha(rich), "bytes": rich.stat().st_size},
                "markdown": {"path": str(markdown.relative_to(session)), "sha256": sha(markdown), "bytes": markdown.stat().st_size}}
-    atomic_write(session / DIRECTORY / "selection.json", encoded(pointer))
-    return {"status": "current", "path": pointer["markdown"]["path"], "generation": generation}
+    pointer_bytes = encoded(pointer)
+    atomic_write(session / DIRECTORY / "selection.json", pointer_bytes)
+    # Bind the rendered Markdown as well as the JSON to the separately committed outcome.
+    return {"status": "current", "path": pointer["markdown"]["path"], "generation": generation,
+            "pointer_sha256": hashlib.sha256(pointer_bytes).hexdigest()}
 
 
 # Predecessors of the v1 renderer, first with absolute paths, then with basenames.
 # A known digest only permits replay; it never replaces checking the rendered bytes.
 V1_RENDERERS = {
+    "ace9bca5e0db585e682664e161cfb4e102d510aaf4018e6f7d5b4498cff73d7f",
     "79abc33f47b46830fdb386f872aca5ec71d69336917152ba8f79505d968d3a95",
     "f0eb75c3281a2ad03c261516037a5f554cad26532f1e3cd15e3eb45e30e8e2e8",
 }
@@ -313,6 +317,13 @@ V1_RENDERERS = {
 
 class ReadViewMismatch(ValueError):
     pass
+
+
+def check_unattributed(payload: dict) -> None:
+    # A parent can be unknown while nested turns still contain stale speaker IDs.
+    for row in payload.get("display_turns") or payload["utterances"]:
+        if row.get("role") != "me" and (row.get("speaker_id") or row.get("speaker_label") != "remote_speaker_unknown"):
+            raise ReadViewMismatch("read_view_unexpected_speaker")
 
 
 def check_basis(saved: dict, current: dict) -> None:
@@ -349,6 +360,8 @@ def checked_path(session: Path, outcome: dict, *, expected_generation: str | Non
     payload = reading_payload(session, saved)
     if archive and (not current["queue_fingerprint"] or payload["queue_state"] != "current"):
         raise ReadViewMismatch("read_view_queue_unverified")
+    if archive and current["speaker_resolution"]["state"] == "unavailable":
+        check_unattributed(payload)
     rich = encoded(payload)
     if hashlib.sha256(rich).hexdigest() != generation:
         raise ReadViewMismatch("read_view_projection_changed")
@@ -360,8 +373,12 @@ def checked_path(session: Path, outcome: dict, *, expected_generation: str | Non
                 "path": str(path.relative_to(session)), "bytes": len(content),
                 "sha256": hashlib.sha256(content).hexdigest()} or path.read_bytes() != content):
             raise ReadViewMismatch("read_view_output_changed")
-    if archive and outcome.get("transcript_read_view") != {
-            "status": "current", "path": pointer["markdown"]["path"], "generation": generation}:
+    receipt = outcome.get("transcript_read_view") or {}
+    expected = {"status": "current", "path": pointer["markdown"]["path"], "generation": generation}
+    if "pointer_sha256" in receipt:
+        expected["pointer_sha256"] = sha(location)
+    # Even a pre-digest outcome must have committed this exact generation.
+    if receipt != expected:
         raise ReadViewMismatch("read_view_outcome_changed")
     if read(location) != pointer or basis(session, outcome) != current:
         raise ReadViewMismatch("read_view_inputs_changed")

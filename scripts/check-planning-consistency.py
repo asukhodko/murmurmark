@@ -623,9 +623,9 @@ def validate_dependencies(nodes: dict, current_goal_id: str) -> None:
         and "DO_NOT_PROMOTE" in nodes["quality-adaptive-reference-alignment-v1"]["notes"]
         and nodes["quality-bounded-evidence-compute-v1"].get("status") == "done"
         and "DO_NOT_PROMOTE" in nodes["quality-bounded-evidence-compute-v1"]["notes"]
-        and nodes["product-durable-attributed-transcript-v1"].get("status") == "current"
-        and nodes["quality-modern-remote-diarization-v1"].get("status") == "next"
-        and nodes["quality-asr-engine-comparison-v1"].get("status") == "later",
+        and nodes["product-durable-attributed-transcript-v1"].get("status") == "done"
+        and nodes["quality-modern-remote-diarization-v1"].get("status") == "current"
+        and nodes["quality-asr-engine-comparison-v1"].get("status") == "next",
         "preserve both negative decisions; recover publications before comparing voices and ASR",
     )
     require(

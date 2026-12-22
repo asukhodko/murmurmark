@@ -45,9 +45,9 @@ open that path in a second terminal to read the first verified version with spea
 `provisional` means some assignments are uncertain. The final selection can change; use
 `murmurmark transcript "$SESSION" --cat` after processing. Neither message clears review.
 
-The ordinary transcript is speaker-resolved automatically when current session-local evidence
-passes the promoted gates. Anonymous headings such as `remote_speaker_01` are expected; unsupported
-speech remains `Colleagues`. No extra `--rich` command is required.
+Ordinary reading shows session-local labels such as `remote_speaker_01` when available.
+`remote_speaker_unknown` means the speaker of that turn is uncertain. `Colleagues` is the
+role-only fallback. No extra `--rich` command or model run is required.
 
 The first authoritative result does not wait for optional Neural Echo enrichment. If its budget is
 exhausted, the summary records `deferred_work` and still returns the baseline result. A terminal
@@ -138,9 +138,15 @@ can be reproduced. A successful check alone does not override pins, debug mode o
 `read_view_inputs_changed` means the saved publication no longer matches its inputs, for example
 after a review edit. Inspect the selected transcript, outcome and review queue before republishing.
 `read_view_speaker_unverified` or `read_view_implementation_unknown` means the evidence or
-publisher could not be verified. Keep the audio. Do not edit hashes or remove the pointer.
+publisher could not be verified. `read_view_unexpected_speaker` means a supposedly unattributed
+publication contains speaker assignments. Keep the audio. Do not edit hashes or remove the pointer.
 
-To inspect a preserved provisional version after a software change:
+After an update or audio cleanup, start with `murmurmark transcript "$SESSION" --cat`.
+If only the earlier verified file is available, all forms warn on stderr. The summary shows
+`publication: historical` and `current_evidence: false`. Use `outcome` for the current review
+and export decision. There is no need to run `meeting --resume` or install a model for reading.
+
+To inspect a particular preserved provisional version separately:
 `murmurmark transcript "$SESSION" --historical --cat`. The generation digest is on stderr.
 Add `--generation SHA256` for a specific saved receipt. This does not select or export it.
 
@@ -159,7 +165,7 @@ murmurmark status "$SESSION"
 murmurmark outcome "$SESSION"
 murmurmark transcript "$SESSION"
 murmurmark notes "$SESSION"
-cat "$(murmurmark transcript "$SESSION" --path-only)"
+murmurmark transcript "$SESSION" --cat
 ```
 
 ## Low-Level Recovery
