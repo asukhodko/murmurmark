@@ -39,28 +39,27 @@ nodes:
       authoritative. Текущий North Star: одной командой получить максимально надёжный transcript,
       сохранить слова/порядок/роли и разделить remote-участников по голосу внутри сессии, оставляя
       слабые места явным unknown. Notes, summaries, retrieval и work proposals являются optional
-      derivatives. Декабрьские измерения открывают проверку локальной задержки опорного сигнала,
-      но не доказывают отсутствие Me и не меняют production Echo. В работе одновременно может быть
+      derivatives. Сначала сохраняем проверенные публикации при обновлении и очистке,
+      затем измеряем ошибки голосов и слов на независимых эталонах. В работе может быть
       только одна исполнимая цель.
       Подробная история экспериментов сохранена в
       docs/history/murmurmark-cli-roadmap-through-2026-07-19.plan.yaml.
 
-  working-capabilities:
-    title: "Работающие возможности"
+  corpus-regression:
+    title: "Работающая CLI и корпус регрессий"
     kind: phase
     parent: murmurmark-cli
     status: done
-    effort: 42
+    effort: 54
     notes: |
-      Подтверждённая основа продукта. Эти возможности поддерживаются regression-тестами, но не
-      считаются активной разработкой только из-за постоянного использования. Основа включает
-      doctor, self-test, acceptance, local installer, public docs, license и readiness checks.
+      doctor, self-test, acceptance, локальная установка, документация и проверки поставки.
+      Замороженные входы, разметка, отчёты, проверки сессий и решения PROMOTE/DO_NOT_PROMOTE.
 
   product-one-command-meeting-lifecycle-v1:
     title: "One-Command Meeting Lifecycle v1"
     kind: task
     parent: murmurmark-cli
-    deps: [working-capabilities, corpus-regression]
+    deps: [corpus-regression]
     status: done
     effort: 14
     notes: |
@@ -81,21 +80,11 @@ nodes:
       selected/cached/computed/pending status. Standalone suggested review досчитывает не более
       четырёх current-workspace items; lifecycle после budget остаётся cache-only.
 
-  corpus-regression:
-    title: "Corpus regression и evidence store"
-    kind: phase
-    parent: murmurmark-cli
-    status: done
-    effort: 12
-    notes: |
-      Постоянно используемая, но уже реализованная возможность: frozen inputs, labels, corpus
-      reports, per-session gates и решения PROMOTE/DO_NOT_PROMOTE.
-
   quality-residual-local-recall-closure-v1:
     title: "Residual Local Recall Closure v1"
     kind: task
     parent: murmurmark-cli
-    deps: [working-capabilities, corpus-regression]
+    deps: [corpus-regression]
     status: done
     effort: 8
     notes: |
@@ -968,14 +957,28 @@ nodes:
       Frozen producer/selector неизменны, full-session speedup не доказан.
       План: docs/project/2026-10-13-word-ownership-and-recovery.md.
 
+  product-durable-attributed-transcript-v1:
+    title: "Durable Attributed Transcript & Archive Recovery v1"
+    kind: task
+    parent: murmurmark-cli
+    deps: [quality-bounded-evidence-compute-v1, product-publication-storage-reliability-v1]
+    status: current
+    effort: 8
+    notes: |
+      Зафиксировать 135 встреч: 73 потери отображения, 55 контролей с метками, 7 без них.
+      Проверять поколение, целостность, принадлежность сессии, текст и последующие правки.
+      История только для чтения с предупреждением. Не менять ASR, review, экспорт, pins и окно 48 ч.
+      План: docs/project/2026-12-22-durable-attributed-transcript.md.
+
   quality-modern-remote-diarization-v1:
     title: "Modern Remote Diarization v1"
     kind: task
     parent: murmurmark-cli
-    deps: [quality-bounded-evidence-compute-v1, quality-remote-speaker-coverage-v3]
-    status: current
+    deps: [product-durable-attributed-transcript-v1, quality-remote-speaker-coverage-v3]
+    status: next
     effort: 8
     notes: |
+      Сначала Transcript Quality Benchmark v1: заморозить контроль по встречам и уровни эталона.
       Сравнить локальную диаризацию с Coverage v3 при одинаковых словах и аудио.
       Отдельно измерять ошибки границ, смешение кластеров, редкие голоса, overlap,
       ложное присвоение unknown и время. Рост покрытия сам по себе не даёт PROMOTE.
@@ -985,13 +988,15 @@ nodes:
     kind: task
     parent: murmurmark-cli
     deps: [quality-modern-remote-diarization-v1]
-    status: next
+    status: later
     effort: 8
     notes: |
       Сравнить whisper.cpp и локальные альтернативы для русского языка при одинаковом
       ресурсном профиле. Учитывать стоимость, время до атрибутированного текста, границы
       слов, роли и качество по ручному эталону. Без эталона допустим только замер скорости
       и сохранности, не вывод о точности и не замена production ASR.
+      Дальнейшие гипотезы: принадлежность слов по двум дорожкам, расчёт во время записи,
+      единая реконструкция разговора. Результат live не подменяет batch.
 
   quality-human-reviewed-lexical-seed-v1:
     title: "Human-Reviewed Lexical Seed v1"
@@ -1058,13 +1063,13 @@ views:
     lanes:
       working:
         title: "Готовая основа"
-        nodes: [working-capabilities, corpus-regression, quality-transcript-perfection-corpus-v1, quality-residual-transcript-integrity-hardening-v1, quality-remote-speaker-boundary-minority-segmentation-v1, quality-post-segmentation-transcript-rebaseline-v1, quality-capture-continuity-loss-closure-v1, quality-remote-unknown-evidence-recovery-v1, product-speaker-resolved-transcript-terminal-gate-instrument-v1, quality-speaker-bounded-chronology-arbitration-v1, product-one-command-meeting-lifecycle-v1, product-publication-storage-reliability-v1]
+        nodes: [corpus-regression, quality-transcript-perfection-corpus-v1, quality-residual-transcript-integrity-hardening-v1, quality-remote-speaker-boundary-minority-segmentation-v1, quality-post-segmentation-transcript-rebaseline-v1, quality-capture-continuity-loss-closure-v1, quality-remote-unknown-evidence-recovery-v1, product-speaker-resolved-transcript-terminal-gate-instrument-v1, quality-speaker-bounded-chronology-arbitration-v1, product-one-command-meeting-lifecycle-v1, product-publication-storage-reliability-v1]
       current:
         title: "Единственная исполнимая цель"
-        nodes: [quality-modern-remote-diarization-v1]
+        nodes: [product-durable-attributed-transcript-v1]
       next:
-        title: "Движок ASR"
-        nodes: [quality-asr-engine-comparison-v1]
+        title: "Независимый эталон и разделение голосов"
+        nodes: [quality-modern-remote-diarization-v1]
       compute-result:
         title: "Кэш и стыки окон ASR: DO_NOT_PROMOTE"
         nodes: [quality-bounded-evidence-compute-v1]
@@ -1139,6 +1144,7 @@ views:
           - product-publication-storage-reliability-v1
           - quality-adaptive-reference-alignment-v1
           - quality-bounded-evidence-compute-v1
+          - product-durable-attributed-transcript-v1
           - quality-modern-remote-diarization-v1
           - quality-asr-engine-comparison-v1
           - quality-session-scoped-lexical-context-v1
@@ -1165,7 +1171,7 @@ views:
       fallback:
         title: "Production plateau"
         nodes:
-          - working-capabilities
+          - corpus-regression
 
   parallel-research-view:
     title: "Параллельные исследования"
@@ -1191,11 +1197,11 @@ views:
         title: "Повторное распознавание и сборка окон"
         nodes: [quality-bounded-evidence-compute-v1]
       current:
-        title: "Разделение голосов"
-        nodes: [quality-modern-remote-diarization-v1]
+        title: "Сохранность публикации"
+        nodes: [product-durable-attributed-transcript-v1]
       planned:
-        title: "Точность слов"
-        nodes: [quality-asr-engine-comparison-v1]
+        title: "Эталон, голоса и точность слов"
+        nodes: [quality-modern-remote-diarization-v1, quality-asr-engine-comparison-v1]
       unknown:
         title: "Доказанный attribution bound"
         nodes: [quality-capture-continuity-loss-closure-v1, quality-remote-unknown-evidence-recovery-v1]
@@ -1218,7 +1224,6 @@ views:
       all:
         title: "Programs and stages"
         nodes:
-          - working-capabilities
           - corpus-regression
           - quality-residual-local-recall-closure-v1
           - quality-residual-chronology-closure-v1
@@ -1281,6 +1286,7 @@ views:
           - product-publication-storage-reliability-v1
           - quality-adaptive-reference-alignment-v1
           - quality-bounded-evidence-compute-v1
+          - product-durable-attributed-transcript-v1
           - quality-modern-remote-diarization-v1
           - quality-asr-engine-comparison-v1
           - quality-human-reviewed-lexical-seed-v1
@@ -1292,8 +1298,8 @@ x:
   exec:
     program:
       nearest_goal: >-
-        Modern Remote Diarization v1: сравнить локальную диаризацию с Coverage v3 на одинаковом аудио и тексте. Проверить смешение и дробление голосов, редкие реплики, границы, наложения и ошибочные назначения вместо unknown.
-      success_by_next_sync: "Проверить эталоны по голосам, разделить разработку и контроль, измерить ошибки Coverage v3."
+        Durable Attributed Transcript & Archive Recovery v1: сохранить доступ к проверенной атрибутированной публикации после обновления и очистки. Восстановить чтение архивов без повторного ASR, изменения сессий или ослабления review и экспорта.
+      success_by_next_sync: "Сверить CLI до и после на 135 встречах, проверить отказы и сохранность исходников."
     defaults:
       status_progress:
         done: 1.0
@@ -1307,20 +1313,20 @@ x:
     blocks:
       working-now:
         title: "Работает сейчас"
-        scope_nodes: [working-capabilities, corpus-regression, product-one-command-meeting-lifecycle-v1, product-reliable-final-handoff-v1, quality-residual-transcript-integrity-hardening-v1]
+        scope_nodes: [corpus-regression, product-one-command-meeting-lifecycle-v1, product-reliable-final-handoff-v1, quality-residual-transcript-integrity-hardening-v1]
         kind: main
         mgmt:
           health: green
           sync_note: "Durable capture, one-command lifecycle и batch transcript работают; stronger-audio v0.3 сохраняет canonical evidence и безопасно возобновляется после interruption."
           next_sync_goal: "Сохранять baseline и frozen corpus неизменными."
       current-quality:
-        title: "Modern Remote Diarization v1"
-        scope_nodes: [quality-modern-remote-diarization-v1]
+        title: "Durable Attributed Transcript & Archive Recovery v1"
+        scope_nodes: [product-durable-attributed-transcript-v1]
         kind: main
         mgmt:
           health: yellow
-          sync_note: "Штатные ASR и Coverage v3 сохранены. Доля слов с меткой не измеряет смешение голосов."
-          next_sync_goal: "Сравнить голоса на независимой разметке без изменения текста."
+          sync_note: "Обычное чтение потеряло номера голосов в 73 из 128 ранее атрибутированных встреч."
+          next_sync_goal: "Восстановить проверяемое чтение, сохранив запреты на экспорт."
       dependent-path:
         title: "Сходимость транскрибации"
         scope_nodes:
@@ -1362,6 +1368,7 @@ x:
           - product-review-safe-attributed-handoff-v1
           - quality-adaptive-reference-alignment-v1
           - quality-bounded-evidence-compute-v1
+          - product-durable-attributed-transcript-v1
           - quality-modern-remote-diarization-v1
           - quality-asr-engine-comparison-v1
           - quality-human-reviewed-lexical-seed-v1
@@ -1371,7 +1378,7 @@ x:
         mgmt:
           health: yellow
           sync_note: "Terminal instrument отделяет независимые blockers; word-level localization сократил chronology-ось до 37.14s без transcript mutation."
-          next_sync_goal: "После диаризации сравнить локальные движки ASR; для lexical seed остаются 20 ответов."
+          next_sync_goal: "Эталон и сравнение голосов, затем локальных ASR. Для lexical seed остаются 20 ответов."
     edges:
       - from: working-now
         to: current-quality
@@ -1387,7 +1394,7 @@ x:
         show_progress: false
         show_gate_date: false
         wrap_title_lines: 2
-        caption: "Короткая карта: word-level localization сократил доказанный chronology-остаток до 37.14s; terminal product пока NOT_READY."
+        caption: "Публикация и архив, затем независимый контроль голосов и слов. Итоговый статус NOT_READY."
         blocks:
           - working-now
           - current-quality

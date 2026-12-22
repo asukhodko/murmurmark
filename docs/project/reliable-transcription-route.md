@@ -564,16 +564,24 @@ Local mic multi-speaker остаётся условной веткой и отк
 7. **Adaptive Reference Alignment v1** closed with `DO_NOT_PROMOTE`. All 11 ASR inputs were unchanged.
 8. **Bounded Evidence Compute v1** and **Overlap-Aware ASR Chunk Reconciliation v1** closed with
    `DO_NOT_PROMOTE`. Neither end-to-end speedup nor reader-visible duplicate removal was established.
-9. **Modern Remote Diarization v1** is current. Compare overlap, cluster purity, minority recall and false assignments.
-10. **Local ASR Engine Comparison v1** compares word accuracy and timing on identical inputs. Without
+9. **Durable Attributed Transcript & Archive Recovery v1** is current. [Recover published labels](2026-12-22-durable-attributed-transcript.md)
+   without authorizing stale evidence for processing or export.
+10. **Modern Remote Diarization v1** begins with **Transcript Quality Benchmark v1**: hold out entire
+    meetings, separate direct human evidence from diagnostics and include unflagged speech.
+    Compare overlap, cluster purity, minority recall and false assignments at fixed words and timing.
+11. **Local ASR Engine Comparison v1** compares word accuracy and timing on identical inputs. Without
     human references, throughput can be measured but accuracy cannot be claimed.
-11. **Human-Reviewed Lexical Seed v1** is independently resumable; machine agreement cannot fill its gaps.
-12. **Session-Scoped Lexical Context v1** stays blocked, then compiles only a compact meeting-specific prompt or hotword
-   set and requires a frozen multi-session no-regression A/B.
-13. **Speaker-Resolved Transcript Terminal Gate v1** requires the North Star across capture, local
-   preservation, words, order, roles, anonymous speakers, explicit unknown and exact fallback.
-14. **Local Mic Multi-Speaker Diarization v1** and heavier local ASR validators remain conditional
-   branches after the terminal gate and labelled evidence.
+12. **Human-Reviewed Lexical Seed v1** remains independently resumable; model agreement cannot fill its gaps.
+13. **Session-Scoped Lexical Context v1** stays blocked on direct truth and requires a frozen multi-session A/B.
+14. **Speaker-Resolved Transcript Terminal Gate v1** requires the North Star across capture, local
+    preservation, words, order, roles, anonymous speakers, explicit unknown and exact fallback.
+
+After engine qualification, test word ownership against both tracks (including true repeats,
+interruptions and negations) and bounded computation during recording. Measure time to first
+attributed text separately from later checks and queueing. Never substitute a live draft for batch.
+Combine these results in a single conversation timeline only after independent regression checks.
+Count review decisions separately from unique listening time and mark unavailable evidence.
+Local mic multi-speaker work requires a real scenario and labelled audio.
 
 ## Current Evidence Boundary
 

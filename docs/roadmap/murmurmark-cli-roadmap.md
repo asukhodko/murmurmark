@@ -6,8 +6,7 @@ Updated: 2026-12-22
 YAML владеет статусами и зависимостями. `docs/project/current-goal.md` раскрывает единственную
 исполняемую цель. Завершённые эксперименты остаются в `docs/research/`, `docs/testing/` и
 `docs/history/`, но не определяют текущий приоритет.
-После [проверки задержки](../research/2026-12-21-adaptive-reference-alignment-v1.md)
-приоритет: повторное использование распознавания без потери слов. [Критерии приёмки](../project/current-goal.md).
+Приоритет: [проверенное чтение после обновления и очистки](../project/current-goal.md).
 ## Правила Планирования
 - В работе находится ровно одна цель со статусом `current`.
 - Основной путь заканчивается надёжной speaker-resolved транскрибацией, а не производными заметками.
@@ -105,8 +104,9 @@ Raw CAF и batch output authoritative. Live Shadow capture-safe, но advisory; 
 | Adaptive Reference Alignment v1 | `done` | DO_NOT_PROMOTE: 0 дБ на dev и hard_test |
 | Bounded Evidence Compute v1 | `done` | DO_NOT_PROMOTE: замеры фрагментов не доказывают ускорение встречи |
 | Overlap-Aware ASR Chunk Reconciliation v1 | `done` | [DO_NOT_PROMOTE](../research/2026-12-22-overlap-aware-asr-chunk-reconciliation-v1.md): ни одной правки на 592 контрольных стыках |
-| Modern Remote Diarization v1 | `current` | Сравнить голоса на одинаковом тексте, включая редких участников |
-| Local ASR Engine Comparison v1 | `next` | Сопоставить точность и стоимость на одинаковом входе |
+| Durable Attributed Transcript & Archive Recovery v1 | `current` | Читать проверенную публикацию независимо от версии программы |
+| Modern Remote Diarization v1 | `next` | Заморозить эталон и сравнить голоса на одинаковом тексте |
+| Local ASR Engine Comparison v1 | `later` | Сопоставить точность и стоимость на одинаковом входе |
 | Human-reviewed lexical seed v1 | `blocked` | Диагностика 24/24, слепых ответов 8/28, требуется ещё 20 |
 | Session-scoped lexical context v1 | `blocked` | Compact per-meeting context waits for direct lexical truth |
 | Speaker-resolved transcript terminal gate v1 | `blocked` | Final product pass waits for instrument and lexical context |
@@ -115,11 +115,10 @@ Raw CAF и batch output authoritative. Live Shadow capture-safe, но advisory; 
 
 ```mermaid
 flowchart TD
-    H["Готово: Review-Safe Attributed Handoff"] --> P["Готово: публикация и хранение"]
-    P --> D["Задержка remote: DO_NOT_PROMOTE"]
-    D --> C["Сейчас: проверка кэша и время до текста"]
-    C --> V["Сравнение диаризации"]
-    V --> A["Сравнение локальных ASR"]
+    P["Сейчас: сохранность публикации и восстановление архива"] --> B["Независимый эталон"]
+    B --> V["Сравнение диаризации"] --> A["Сравнение локальных ASR"]
+    A -.-> W["Принадлежность слов по двум дорожкам"] --> U["Реконструкция разговора"]
+    A -.-> F["Вычисления во время записи"] --> U
     L["Отдельно: ручная разметка слов"] -.->|оценка точности| A
     L --> X["Контекст конкретной встречи"]
     A --> X
@@ -270,23 +269,23 @@ frozen eligibility, области решения, provenance, bounded cancellat
 остаются затраты на подготовку и проверку голосов. Встреча сообщает о первой доступной
 атрибуции отдельно от результата review. Штатный ASR не изменён.
 
-### 42. Modern Remote Diarization v1: `current`
-Сравнить Coverage v3 с локальной альтернативой на одинаковых словах и размеченных голосах.
-Измерять DER/JER, ошибки редких голосов, ложные назначения, смешение и стоимость отдельно.
-
-### 43. Local ASR Engine Comparison v1: `next`
+### 42. Durable Attributed Transcript & Archive Recovery v1: `current`
+[Критерии](../project/2026-12-22-durable-attributed-transcript.md): 73 случая из 135 встреч, контроль целостности и отказов, история без права экспорта.
+### 43. Modern Remote Diarization v1: `next`
+Сначала эталон, затем сравнение с Coverage v3 при тех же словах. DER/JER только при сплошной разметке; отдельно редкие голоса, смешение и ложные назначения.
+### 44. Local ASR Engine Comparison v1: `later`
 Сравнить whisper.cpp с локальными альтернативами для русского языка. Измерять WER/CER,
 границы, атрибуцию, стоимость и время до текста на одинаковом оборудовании и входе.
 Без достаточного эталона не делать выводов о превосходстве модели.
 
-### 44. Human-Reviewed Lexical Seed v1: `blocked`
+### 45. Human-Reviewed Lexical Seed v1: `blocked`
 [Аудит от ASR до публикации](../research/2026-12-22-lexical-seed-lineage-v1.md) завершён
 с диагностическим `EVIDENCE_BOUND`. После проверки стыков отдельно исследовать
 пропуски на обеих дорожках. Для прямого эталона `REVIEW_REQUIRED`: 8/28, ещё
 20 черновиков и ответы с подсказками не заменяют слепую разметку.
-### 45. Session-Scoped Lexical Context v1: `blocked`
+### 46. Session-Scoped Lexical Context v1: `blocked`
 Короткий контекст конкретной встречи требует прямого эталона и проверки на нескольких сессиях.
-### 46. Speaker-Resolved Transcript Terminal Gate v1: `blocked`
+### 47. Speaker-Resolved Transcript Terminal Gate v1: `blocked`
 `READY` требует прохождения всех восьми проверок на едином корпусе без усреднения.
 
 ## Границы

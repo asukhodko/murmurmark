@@ -87,8 +87,9 @@ Coverage v3 after failing precision, speaker-count and minority-recall gates. Fr
 capture closure then isolated the remaining explicit unknown. WavLM plus structural evidence safely
 recovered only 10/547 words and closed `EVIDENCE_BOUND`. The terminal-gate instrument is complete,
 but a pass on the frozen set does not guarantee coherent publication after later edits.
-The [current priority](../project/current-goal.md) is to evaluate local reference alignment before FIR
-without sacrificing short local answers or simultaneous speech.
+The [current priority](../project/current-goal.md) is **Durable Attributed Transcript & Archive Recovery v1**.
+A reader should be able to reopen the last verifiable publication even after the software changes
+or audio expires. Reading it does not refresh evidence, resolve review or authorize export.
 
 ## Core User Jobs
 

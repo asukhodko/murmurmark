@@ -99,6 +99,7 @@ CRITICAL_PATH = (
     "product-publication-storage-reliability-v1",
     "quality-adaptive-reference-alignment-v1",
     "quality-bounded-evidence-compute-v1",
+    "product-durable-attributed-transcript-v1",
     "quality-modern-remote-diarization-v1",
     "quality-asr-engine-comparison-v1",
     "quality-session-scoped-lexical-context-v1",
@@ -212,6 +213,10 @@ def validate_statuses_and_goal(plan: dict) -> tuple[dict, str]:
         "README": README_PATH.read_text(encoding="utf-8"),
         "current-goal": CURRENT_GOAL_PATH.read_text(encoding="utf-8"),
         "roadmap": ROADMAP_PATH.read_text(encoding="utf-8"),
+        "index": (ROOT / "docs/00-index.md").read_text(encoding="utf-8"),
+        "vision": (ROOT / "docs/product/vision.md").read_text(encoding="utf-8"),
+        "PRD": (ROOT / "docs/product/prd-v1.md").read_text(encoding="utf-8"),
+        "route": (ROOT / "docs/project/reliable-transcription-route.md").read_text(encoding="utf-8"),
     }
     for label, text in texts.items():
         require(current_title in text, f"{label} does not name the current goal {current_title!r}")
@@ -618,9 +623,10 @@ def validate_dependencies(nodes: dict, current_goal_id: str) -> None:
         and "DO_NOT_PROMOTE" in nodes["quality-adaptive-reference-alignment-v1"]["notes"]
         and nodes["quality-bounded-evidence-compute-v1"].get("status") == "done"
         and "DO_NOT_PROMOTE" in nodes["quality-bounded-evidence-compute-v1"]["notes"]
-        and nodes["quality-modern-remote-diarization-v1"].get("status") == "current"
-        and nodes["quality-asr-engine-comparison-v1"].get("status") == "next",
-        "preserve both negative decisions and compare diarization before ASR engines",
+        and nodes["product-durable-attributed-transcript-v1"].get("status") == "current"
+        and nodes["quality-modern-remote-diarization-v1"].get("status") == "next"
+        and nodes["quality-asr-engine-comparison-v1"].get("status") == "later",
+        "preserve both negative decisions; recover publications before comparing voices and ASR",
     )
     require(
         "quality-speaker-bounded-chronology-arbitration-v1"

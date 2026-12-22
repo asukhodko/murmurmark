@@ -318,7 +318,7 @@ The normal pipeline applies this selector to the selected transcript. `status` a
 the profile, disclaimer and fallback reason. Reviewed names remain explicit session-local input;
 speaker-aware memory and notes are optional derivatives outside the critical product route.
 
-The [current goal](docs/project/current-goal.md) is **Modern Remote Diarization v1**: compare voices on identical words and audio.
+The [current goal](docs/project/current-goal.md) is **Durable Attributed Transcript & Archive Recovery v1**: preserve verified speaker labels across upgrades and compaction.
 [Bounded Evidence Compute](docs/research/2026-12-21-bounded-evidence-compute-v1.md) reduced work on fixed clips only. Production keeps its ASR producer and [median delay before FIR](docs/research/2026-12-21-adaptive-reference-alignment-v1.md).
 Use `murmurmark transcript "$SESSION" --historical --cat` to read [verified history](docs/project/2026-12-21-publication-storage.md), never to export. [Archive compatibility](docs/project/2026-12-21-archive-compatibility.md) requires exact replay with unchanged review inputs.
 The [selected-view repair](docs/project/2026-10-06-selected-read-view-repair.md) also adds primary/current/shadow ASR activity observations, not exact decode timings.
