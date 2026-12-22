@@ -43,9 +43,9 @@ Implemented now:
 
 - `scripts/transcribe-simple-whispercpp.py`;
 - local `whisper-cli` with `ggml-large-v3-q5_0.bin`;
-- compact domain prompt through `--prompt-file`;
+- optional compact domain prompt through `--prompt-file` (production default: no prompt);
 - speech-band mic preparation and loudness-normalized remote preparation;
-- 60 second ASR windows with 5 second overlap;
+- 60-second hard windows with up to 5 seconds of context on each side; `hard_window_center_v1` accepts rows by midpoint. [Overlap-aware replay](../contracts/overlap-aware-asr-chunk-reconciliation-v1.md) is research only;
 - raw segment cache keyed by model, language, prompt and audio-prep settings;
 - candidate utterances, role decisions, clean dialogue and Markdown export;
 - `remote` as authoritative `Colleagues`;

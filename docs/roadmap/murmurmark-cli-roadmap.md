@@ -104,6 +104,7 @@ Raw CAF и batch output authoritative. Live Shadow capture-safe, но advisory; 
 | Publication & Storage Reliability v1 | `done` | 3167/3167 и 4294/4295 меток сохранены; 8 исторических версий; очередь 1+21 |
 | Adaptive Reference Alignment v1 | `done` | DO_NOT_PROMOTE: 0 дБ на dev и hard_test |
 | Bounded Evidence Compute v1 | `done` | DO_NOT_PROMOTE: замеры фрагментов не доказывают ускорение встречи |
+| Overlap-Aware ASR Chunk Reconciliation v1 | `done` | [DO_NOT_PROMOTE](../research/2026-12-22-overlap-aware-asr-chunk-reconciliation-v1.md): ни одной правки на 592 контрольных стыках |
 | Modern Remote Diarization v1 | `current` | Сравнить голоса на одинаковом тексте, включая редких участников |
 | Local ASR Engine Comparison v1 | `next` | Сопоставить точность и стоимость на одинаковом входе |
 | Human-reviewed lexical seed v1 | `blocked` | Диагностика 24/24, слепых ответов 8/28, требуется ещё 20 |
@@ -280,9 +281,9 @@ frozen eligibility, области решения, provenance, bounded cancellat
 
 ### 44. Human-Reviewed Lexical Seed v1: `blocked`
 [Аудит от ASR до публикации](../research/2026-12-22-lexical-seed-lineage-v1.md) завершён
-с диагностическим `EVIDENCE_BOUND`. Проверить стыки перекрывающихся окон и сохранение
-реальных повторов. Для прямого эталона по-прежнему `REVIEW_REQUIRED`: ответы
-с подсказками и 20 черновиков не закрывают недостающие слоты.
+с диагностическим `EVIDENCE_BOUND`. После проверки стыков отдельно исследовать
+пропуски на обеих дорожках. Для прямого эталона `REVIEW_REQUIRED`: 8/28, ещё
+20 черновиков и ответы с подсказками не заменяют слепую разметку.
 ### 45. Session-Scoped Lexical Context v1: `blocked`
 Короткий контекст конкретной встречи требует прямого эталона и проверки на нескольких сессиях.
 ### 46. Speaker-Resolved Transcript Terminal Gate v1: `blocked`

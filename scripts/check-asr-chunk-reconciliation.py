@@ -81,6 +81,36 @@ class JoinTests(unittest.TestCase):
         self.assertEqual([r.chunk for r in rows], [2])
         self.assertNotIn("patch", events[0])
 
+    def test_left_cut_preserves_original_punctuation_and_unique_tail(self):
+        left = segment("Нет, поправлю: " + PHRASE, 1200)
+        right = segment(PHRASE + " Не 15, а 16.", 700)
+        # The right continuation begins before the left copy ends; cut only on the left.
+        for i, t in enumerate(right["tokens"]):
+            t["offsets"] = {"from": 700 + 160 * i, "to": 860 + 160 * i}
+        right["offsets"]["to"] = right["tokens"][-1]["offsets"]["to"]
+        rows, events = join.assemble(windows(left, right), "remote", shift, set())
+        before, after = join.materialize(rows, events)
+        self.assertEqual(after[0]["text"], " Нет, поправлю:")
+        self.assertEqual(after[0]["end_ms"], 1600)
+        self.assertEqual(after[0]["duplicate_in"], before[1]["raw_id"])
+        self.assertEqual(after[1], before[1])
+
+    def test_two_seams_using_one_row_are_both_rejected(self):
+        ending = "потом продолжим разбирать детали."
+        middle = segment(PHRASE, 600)
+        tail = segment(ending, 2600)
+        middle["text"] += tail["text"]
+        middle["tokens"] += tail["tokens"]
+        middle["offsets"]["to"] = tail["offsets"]["to"]
+        chunks = windows(segment(PHRASE, 1500), middle)
+        chunks[1]["clip_duration_ms"] = 4000
+        chunks.append({"index": 3, "hard_start_ms": 4000, "hard_end_ms": 6000, "seek_ms": 3000,
+                       "clip_duration_ms": 3000, "rows": [segment(ending, 600)]})
+        rows, events = join.assemble(chunks, "remote", shift, set())
+        self.assertEqual([e["reason"] for e in events], ["competing_seams", "competing_seams"])
+        before, after = join.materialize(rows, events)
+        self.assertEqual(before, after)
+
     def test_repeat_or_unsupported(self):
         for phrase in ("Да.", "нет", "да да да да", "раз и два и", "мы не будем платить.",
                        "в пятницу к 14 часам", PHRASE + " " + PHRASE):
@@ -225,6 +255,26 @@ class ArchiveTests(unittest.TestCase):
             cache.atomic_write_bytes(session / "transcript.md", b"# Broken\n")
             with self.assertRaisesRegex(ValueError, "incomplete_reader"):
                 audit.reader_links(session, rec)
+
+    def test_reader_rejects_recycled_id_or_different_role(self):
+        with tempfile.TemporaryDirectory() as work:
+            session = Path(work).resolve()
+            rec = fixture(session)
+            for mode, expected in (("time", "segment_absent_or_changed"),
+                                   ("role", "role_time_or_turn_conflict"),
+                                   ("ambiguous", "ambiguous_candidate")):
+                with self.subTest(mode=mode):
+                    links = audit.reader_links(session, rec)
+                    if mode == "time":
+                        links["segments"]["raw_remote_000001"]["start"] += 0.01
+                    elif mode == "role":
+                        links["reader"]["c1"][0]["role"] = "me"
+                    else:
+                        links["raw"]["raw_remote_000002"].append({"id": "c2"})
+                    result, _ = audit.score_track(session, "remote", links, shift)
+                    reader = result["events"][0]["reader"]
+                    self.assertEqual(reader["status"], expected)
+                    self.assertNotIn("preview_only", reader)
 
     def test_chunk_tampering(self):
         with tempfile.TemporaryDirectory() as work:

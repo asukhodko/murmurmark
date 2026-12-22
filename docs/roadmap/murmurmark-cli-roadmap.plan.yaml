@@ -924,6 +924,12 @@ nodes:
       до атрибутированного текста не доказано. Штатный producer и политика Echo сохранены.
       Встреча сообщает о первой проверенной атрибуции отдельно от review и экспорта.
       Результаты: docs/research/2026-12-21-bounded-evidence-compute-v1.md.
+      Overlap-Aware ASR Chunk Reconciliation v1 (22 декабря): завершено, DO_NOT_PROMOTE.
+      Воспроизведены 14 464 строки на обеих дорожках 15 встреч. На разработке две
+      правки без доказанного выигрыша в выбранном тексте. На контроле 10 встреч,
+      592 стыка, 0 правок. Публикация и кэш не изменены. Проверить пропуски на
+      обеих дорожках на новом контроле. Разбор 26 моментов моделью не заменяет разметку.
+      Отчёт: docs/research/2026-12-22-overlap-aware-asr-chunk-reconciliation-v1.md.
       Checkpoint 2026-10-01: provisional per-turn warnings, parent/unknown timing fallback,
       exact-silence sound-onset lower bound, micro-ASR context ownership review и remote text
       review реализованы отдельно от producer. Upstream word alignment до overlaps/Me repair,
@@ -999,7 +1005,7 @@ nodes:
       headphones_or_low_leak/speaker_playback. Материализованы 24 primary intervals и четыре blind
       repeats; на 22 декабря REVIEW_REQUIRED, 8/28. Осталось 20 прямых ответов.
       Аудит 24/24 от Whisper до Markdown завершён с диагностическим EVIDENCE_BOUND.
-      Проверить стыки окон с пересечением. 20 черновиков и human_verified не входят
+      Стыки окон проверены отдельно. 20 черновиков и human_verified не входят
       в слепой эталон. Production ASR не меняется, частные тексты остаются локально.
       Отчёт: docs/research/2026-12-22-lexical-seed-lineage-v1.md.
 
@@ -1060,7 +1066,7 @@ views:
         title: "Движок ASR"
         nodes: [quality-asr-engine-comparison-v1]
       compute-result:
-        title: "Кэш ASR: DO_NOT_PROMOTE"
+        title: "Кэш и стыки окон ASR: DO_NOT_PROMOTE"
         nodes: [quality-bounded-evidence-compute-v1]
       blocked:
         title: "Зависит от direct truth"
@@ -1182,7 +1188,7 @@ views:
         title: "Доказанная speaker evidence"
         nodes: [research-remote-diarization, research-rich-transcript, quality-remote-speaker-diarization-v2]
       compute-result:
-        title: "Проверка повторного распознавания"
+        title: "Повторное распознавание и сборка окон"
         nodes: [quality-bounded-evidence-compute-v1]
       current:
         title: "Разделение голосов"

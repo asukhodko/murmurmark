@@ -329,7 +329,7 @@ murmurmark corpus terminal-gate-v1 replay
 ```
 
 The [lexical audit](docs/research/2026-12-22-lexical-seed-lineage-v1.md) traced 24 intervals. [Assisted review](docs/runbooks/human-reviewed-lexical-seed-v1.md) cannot replace blind answers (8/28).
-Production keeps `prompt_file: null` to avoid bias. Session-Scoped Lexical Context requires direct truth and multi-session no-regression gates.
+[Overlap replay](docs/research/2026-12-22-overlap-aware-asr-chunk-reconciliation-v1.md) left all 592 control seams unchanged. Production keeps `prompt_file: null`; Session-Scoped Lexical Context still requires direct truth and multi-session no-regression gates.
 Current critical path:
 ```text
 adaptive reference alignment before ASR

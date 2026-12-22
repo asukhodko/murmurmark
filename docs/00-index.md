@@ -1,6 +1,9 @@
 # Documentation Index
 
-Current goal: [Bounded Evidence Compute v1](project/current-goal.md). Next: Modern Remote Diarization v1.
+Current goal: [Modern Remote Diarization v1](project/current-goal.md). Next: Local ASR Engine Comparison v1.
+Overlap-Aware ASR Chunk Reconciliation v1: [negative result](research/2026-12-22-overlap-aware-asr-chunk-reconciliation-v1.md),
+[contract](contracts/overlap-aware-asr-chunk-reconciliation-v1.md), [replay](runbooks/overlap-aware-asr-chunk-reconciliation-v1.md).
+Previous: [lexical audit](research/2026-12-22-lexical-seed-lineage-v1.md) and [Bounded Evidence Compute v1](research/2026-12-21-bounded-evidence-compute-v1.md).
 Adaptive Reference Alignment v1: [negative result](research/2026-12-21-adaptive-reference-alignment-v1.md),
 [contract](contracts/adaptive-reference-alignment-v1.md), [replay](runbooks/adaptive-reference-alignment-v1.md).
 Storage follow-up verified: [Archive Publication Compatibility v1](project/2026-12-21-archive-compatibility.md).

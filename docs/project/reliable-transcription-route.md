@@ -40,15 +40,16 @@ Speaker-Bounded Chronology Evidence Arbitration v1 then classified all 52 order 
 rows / `52.83s` from actual role-word spans, leaving 5 / `37.14s`. Human-Reviewed Lexical Seed
 remains blocked pending direct answers (8/28 as of 2026-12-22).
 The [separate diagnostic audit](../research/2026-12-22-lexical-seed-lineage-v1.md) traced
-all 24 primary intervals and isolated overlapping decode windows for follow-up.
+all 24 primary intervals. [Overlap-aware replay](../research/2026-12-22-overlap-aware-asr-chunk-reconciliation-v1.md)
+changed no rows across 592 control seams. Test omissions from midpoint filtering against
+both tracks before proposing insertions. The 26 inspected moments are not blind labels.
 Notes and work proposals remain optional.
 
 Completed repair: **Review-Safe Attributed Handoff v1** preserves compatible attribution through
 Me review, separates decision provenance/scope, bounds cancellation and reconciles queue snapshots.
 [Publication and storage](2026-12-21-publication-storage.md) now preserve compatible labels and
-separate startup from routine archival. [Bounded Evidence Compute v1](current-goal.md)
-must qualify producer changes before enabling
-exact-PCM decode reuse. Its helper is tested but production ASR is unchanged; historical Echo
+separate startup from routine archival. [Bounded Evidence Compute v1](../research/2026-12-21-bounded-evidence-compute-v1.md)
+did not qualify exact-PCM decode reuse in the producer. Production ASR is unchanged; historical Echo
 corpus inputs are incomplete, so a new explicit qualification is required. See the
 [repair plan](2026-09-30-transcript-reliability-repair-plan.md).
 
@@ -561,9 +562,9 @@ Local mic multi-speaker остаётся условной веткой и отк
 5. **Review-Safe Attributed Handoff v1** is complete; compatible labels and honest review scope survive bounded follow-up.
 6. **Publication & Storage Reliability v1** is complete. Current and historical reads remain distinct.
 7. **Adaptive Reference Alignment v1** closed with `DO_NOT_PROMOTE`. All 11 ASR inputs were unchanged.
-8. **Bounded Evidence Compute v1** is current. Verify token spans and word preservation. Measure queue wait,
-   actual decodes and time to the first attributed text separately at the same resource limits.
-9. **Modern Remote Diarization v1** compares overlap, cluster purity, minority recall and false assignments.
+8. **Bounded Evidence Compute v1** and **Overlap-Aware ASR Chunk Reconciliation v1** closed with
+   `DO_NOT_PROMOTE`. Neither end-to-end speedup nor reader-visible duplicate removal was established.
+9. **Modern Remote Diarization v1** is current. Compare overlap, cluster purity, minority recall and false assignments.
 10. **Local ASR Engine Comparison v1** compares word accuracy and timing on identical inputs. Without
     human references, throughput can be measured but accuracy cannot be claimed.
 11. **Human-Reviewed Lexical Seed v1** is independently resumable; machine agreement cannot fill its gaps.
