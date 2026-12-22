@@ -262,6 +262,14 @@ def check_lineage() -> None:
     assert trace["changes"]["primary_asr_to_segments"]["deletions"] == 1
     assert trace["changes"]["candidate_to_selected"]["deletions"] == 1
     assert "primary_asr" not in audit.comparison("один два", slot, trace, {"domain_terms": []})
+    stages["segments"]["raw_remote_000001"]["end"] = 3
+    stages["remote"][0]["offsets"]["to"] = 3000
+    aligned = audit.trace(slot, stages)
+    assert "primary_asr" in audit.comparison("один два", slot, aligned, {"domain_terms": []})
+    stages["remote"][0]["offsets"]["from"] = 1800
+    wider = audit.trace(slot, stages)
+    assert wider["status"] == "linked" and wider["max_decode_overlap_sec"] == 0
+    assert "primary_asr" not in audit.comparison("один два", slot, wider, {"domain_terms": []})
     stages["remote"][0]["offsets"]["from"] = 2200
     assert audit.trace(slot, stages)["status"] == "decode_bounds_conflict"
     stages.pop("segments")
@@ -276,6 +284,7 @@ def check_assisted(policy_path: Path, sessions: Path, out: Path) -> None:
     repeated = {row["item_id"] for row in queue if row["kind"] == "repeat"}
     blind = next(row for row in queue if row["item_id"] not in repeated)
     SEED.save_answer(out, bundle, blind["slot_id"], "exact_text", "независимый ответ")
+    bundle = SEED.load_bundle(*args)
     before = (out / SEED.ANSWERS).read_bytes()
     labels = out / audit.DRAFTS / "labels.jsonl"
     rows = []
@@ -307,8 +316,12 @@ def check_assisted(policy_path: Path, sessions: Path, out: Path) -> None:
         assert REVIEW.verify_drafts(*args) == 0
     assert SEED.read_json(out / audit.VERIFIED)["items"][mixed["slot_id"]]["outcome"] == "shown"
     repeat = next(row for row in queue if row["kind"] == "repeat" and row["item_id"] == mixed["item_id"])
-    bundle = SEED.load_bundle(*args)
-    expect_error("draft_already_shown", lambda: REVIEW.check_blind(out, bundle, repeat["slot_id"]))
+    for exposed in (mixed, repeat):
+        argv = [str(REVIEW_SCRIPT), "grade", exposed["slot_id"], "--outcome", "unusable",
+                *command_args(policy_path, sessions, out)]
+        with patch.object(sys, "argv", argv):
+            expect_error("draft_already_shown", REVIEW.main)
+    assert (out / SEED.ANSWERS).read_bytes() == before
     with patch.object(REVIEW.CORE, "play"), patch("builtins.input", side_effect=[
         "/assist", "/m", "/к", "/ok", "поправленный текст", "/q",
     ]):
@@ -415,6 +428,16 @@ def check() -> None:
                     *base,
                 ]
             )
+        # A special primary answer cannot inherit its repeat's exact text.
+        repeat = next(row for row in queue if row["kind"] == "repeat")
+        primary = next(row for row in queue if row["kind"] == "primary" and row["item_id"] == repeat["item_id"])
+        for outcome in ("inaudible", "mixed", "unusable"):
+            run(["grade", primary["slot_id"], "--outcome", outcome, *base])
+            partial, scored, _ = SEED.evaluate_payload(policy_path, SEED.load_policy(policy_path), sessions, out)
+            assert partial["decision"] == "EVIDENCE_BOUND"
+            assert len(scored) == len(slots) - 1 and all(s["item_id"] != primary["item_id"] for s in scored)
+        run(["grade", primary["slot_id"], "--outcome", "exact_text",
+             "--text", by_item[primary["item_id"]]["hypothesis_text"], *base])
         snapshot = root / "snapshot.json"
         run(["evaluate", "--write-snapshot", str(snapshot), *base])
         report = SEED.read_json(out / SEED.REPORT)
@@ -422,6 +445,9 @@ def check() -> None:
         assert report["metrics"]["overall"]["wer"] == 0.0
         assert report["metrics"]["overall"]["cer"] == 0.0
         assert report["metrics"]["overall"]["domain_terms"]["accuracy"] == 1.0
+        assert report["metrics"]["overall"]["reference_words"] == sum(
+            len(SEED.LEXICAL.normalize_text(s["hypothesis_text"]).split()) for s in slots
+        )
         assert report["repeat_review"]["consistency"] == 1.0
         public = json.dumps(report, ensure_ascii=False)
         assert "private fixture transcript" not in public
