@@ -1,5 +1,5 @@
 # MurmurMark CLI Roadmap
-Updated: 2026-12-21
+Updated: 2026-12-22
 Это читаемое представление активного плана OpsKarta v3:
 
 - `docs/roadmap/murmurmark-cli-roadmap.plan.yaml`
@@ -106,7 +106,7 @@ Raw CAF и batch output authoritative. Live Shadow capture-safe, но advisory; 
 | Bounded Evidence Compute v1 | `done` | DO_NOT_PROMOTE: замеры фрагментов не доказывают ускорение встречи |
 | Modern Remote Diarization v1 | `current` | Сравнить голоса на одинаковом тексте, включая редких участников |
 | Local ASR Engine Comparison v1 | `next` | Сопоставить точность и стоимость на одинаковом входе |
-| Human-reviewed lexical seed v1 | `blocked` | На 21 декабря получено 8/28 ответов, требуется ещё 20 |
+| Human-reviewed lexical seed v1 | `blocked` | Диагностика 24/24, слепых ответов 8/28, требуется ещё 20 |
 | Session-scoped lexical context v1 | `blocked` | Compact per-meeting context waits for direct lexical truth |
 | Speaker-resolved transcript terminal gate v1 | `blocked` | Final product pass waits for instrument and lexical context |
 | Local mic multi-speaker diarization v1 | `idea` | Opens only after a real scenario and labelled evidence |
@@ -279,7 +279,10 @@ frozen eligibility, области решения, provenance, bounded cancellat
 Без достаточного эталона не делать выводов о превосходстве модели.
 
 ### 44. Human-Reviewed Lexical Seed v1: `blocked`
-Две встречи, 24 основных фрагмента и 4 повтора. Машинная расшифровка не заменяет прямые ответы.
+[Аудит от ASR до публикации](../research/2026-12-22-lexical-seed-lineage-v1.md) завершён
+с диагностическим `EVIDENCE_BOUND`. Проверить стыки перекрывающихся окон и сохранение
+реальных повторов. Для прямого эталона по-прежнему `REVIEW_REQUIRED`: ответы
+с подсказками и 20 черновиков не закрывают недостающие слоты.
 ### 45. Session-Scoped Lexical Context v1: `blocked`
 Короткий контекст конкретной встречи требует прямого эталона и проверки на нескольких сессиях.
 ### 46. Speaker-Resolved Transcript Terminal Gate v1: `blocked`

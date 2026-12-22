@@ -83,6 +83,33 @@ names and absolute paths.
 Only `REFERENCE_READY` may unblock Session-Scoped Lexical Context v1. Neither decision changes the
 production transcript by itself.
 
+## Separate diagnostic and assisted evidence
+
+The [lineage audit](../research/2026-12-22-lexical-seed-lineage-v1.md) is not a new
+version of the blind reference. It reads the same frozen inputs without changing the
+builder, metrics, policy, answers, evaluation or official snapshot. Under `private/`:
+
+- `independent_audio_model_v1/{manifest.json,labels.jsonl}`: pre-existing audio drafts.
+  Bind the original unanswered set to the queue, clip digests, role, interval, alias,
+  original answers and labels. Later blind answers may extend the original set.
+- `lexical_audit_v1/sources.json`: first successful audit pins the additional saved
+  Whisper JSON, segment and candidate files. Missing lineage is explicit. Changed
+  files invalidate the audit; never rebuild these inputs to make replay pass.
+- `lexical_audit_v1/report.json`: per-item private traces and separate summaries.
+  Join utterance, candidate, segment and engine row by ID and track. Verify the
+  ordered Markdown blocks against the speaker turns. Only compare primary ASR to
+  references on matching outer boundaries without overlapping decode windows.
+  The diagnostic `EVIDENCE_BOUND` is separate from the blind decision above.
+- `lexical_audit_v1/assisted.json`: model batch digest and per-primary exposure,
+  then optional `human_verified` outcome. Persist exposure before showing a hint.
+  The CLI refuses blind review or grading of that item, including its repeat.
+  Do not bypass the CLI by calling the frozen builder directly.
+
+Neither `independent_audio_model` nor `human_verified` counts toward the blind gates.
+Only primary exact answers contribute to their respective error totals. Compare
+model drafts as discrepancies, never as reference accuracy. No diagnostic decision
+can promote a model, unlock export or satisfy the terminal gate.
+
 ## Safety
 
 - Raw CAF, selected transcripts, Coverage v3 and ASR cache are read-only.

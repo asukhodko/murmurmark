@@ -328,9 +328,9 @@ murmurmark corpus terminal-gate-v1 status
 murmurmark corpus terminal-gate-v1 replay
 ```
 
-Production keeps `prompt_file: null`: broad static context can bias recognition. Session-Scoped
-Lexical Context may be promoted only after direct lexical truth and multi-session no-regression
-gates. The current critical path is:
+The [lexical audit](docs/research/2026-12-22-lexical-seed-lineage-v1.md) traced 24 intervals. [Assisted review](docs/runbooks/human-reviewed-lexical-seed-v1.md) cannot replace blind answers (8/28).
+Production keeps `prompt_file: null` to avoid bias. Session-Scoped Lexical Context requires direct truth and multi-session no-regression gates.
+Current critical path:
 ```text
 adaptive reference alignment before ASR
   -> qualified bounded evidence compute

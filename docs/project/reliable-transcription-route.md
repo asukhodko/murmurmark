@@ -38,7 +38,9 @@ closed `EVIDENCE_BOUND`. Speaker-Resolved Transcript Terminal Gate Instrumentati
 Speaker-Bounded Chronology Evidence Arbitration v1 then classified all 52 order rows, closed 38 /
 `255.97s` and left 14 / `89.97s` explicit. Word-Level Chronology Localization v1 then closed 9 more
 rows / `52.83s` from actual role-word spans, leaving 5 / `37.14s`. Human-Reviewed Lexical Seed
-remains blocked pending direct answers (8/28 as of 2026-12-21).
+remains blocked pending direct answers (8/28 as of 2026-12-22).
+The [separate diagnostic audit](../research/2026-12-22-lexical-seed-lineage-v1.md) traced
+all 24 primary intervals and isolated overlapping decode windows for follow-up.
 Notes and work proposals remain optional.
 
 Completed repair: **Review-Safe Attributed Handoff v1** preserves compatible attribution through

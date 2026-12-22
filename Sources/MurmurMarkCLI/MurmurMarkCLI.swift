@@ -363,6 +363,7 @@ struct MurmurMark {
           murmurmark corpus remote-temporal-diarization-v1 preflight|prepare|freeze|evaluate|replay|finalize|status|all
           murmurmark corpus remote-model-disjoint-v1 preflight|prepare|freeze|evaluate|replay|finalize|status|all
           murmurmark corpus lexical-seed-v1 preflight|freeze|next|grade|review|progress|evaluate|status|replay|all
+          murmurmark corpus lexical-seed-v1 audit|audit-replay|verify-drafts
           murmurmark corpus chronology-arbitration-v1 preflight|freeze|evaluate|status|replay|all
                                       [--policy policies/speaker-bounded-chronology-arbitration-v1.json]
           murmurmark corpus chronology-localization-v1 preflight|freeze|decode|evaluate|status|replay|all
@@ -1316,6 +1317,7 @@ enum DoctorChecks {
             "scripts/report-lexical-accuracy-reference-corpus.py",
             "scripts/build-human-reviewed-lexical-seed-v1.py",
             "scripts/review-human-reviewed-lexical-seed-v1.py",
+            "scripts/lexical_seed_audit.py",
             "scripts/report-speaker-bounded-chronology-arbitration-v1.py",
             "scripts/report-word-level-chronology-localization-v1.py",
             "scripts/report-speaker-resolved-terminal-gate-v1.py",
@@ -8464,30 +8466,30 @@ enum CorpusCommands {
                 ]
             )
         case "lexical-seed-v1", "lexical_seed_v1":
+            let reviewActions = ["review", "grade", "audit", "audit-replay", "verify-drafts"]
             if forwarded.isEmpty || ArgumentEditing.hasHelpFlag(forwarded) {
+                print("Additional diagnostic actions: audit, audit-replay, verify-drafts (assisted, not blind)")
                 try Tooling.runPath(
                     try PythonRuntime.resolve(),
                     [try script("build-human-reviewed-lexical-seed-v1.py").path, "--help"]
                 )
                 return
             }
-            guard let action = forwarded.first, [
-                "preflight", "freeze", "next", "grade", "review", "progress",
-                "evaluate", "status", "replay", "all",
-            ].contains(action) else {
+            let seedActions = ["preflight", "freeze", "next", "progress", "evaluate", "status", "replay", "all"]
+            guard let action = forwarded.first, (seedActions + reviewActions).contains(action) else {
                 throw CLIError(
                     "lexical-seed-v1 requires preflight, freeze, next, grade, review, "
-                        + "progress, evaluate, status, replay, or all"
+                        + "progress, evaluate, status, replay, all, audit, audit-replay or verify-drafts"
                 )
             }
             let python = try PythonRuntime.resolve()
-            let scriptName = action == "review"
+            let scriptName = reviewActions.contains(action)
                 ? "review-human-reviewed-lexical-seed-v1.py"
                 : "build-human-reviewed-lexical-seed-v1.py"
             let arguments = [try script(scriptName).path]
                 + forwarded
                 + ["--sessions-root", sessionsRoot.path]
-            if action == "review" {
+            if reviewActions.contains(action) {
                 try Tooling.replaceCurrentProcess(python, arguments)
             } else {
                 _ = try Tooling.runPathAllowingExitCodes(
@@ -9303,6 +9305,7 @@ enum CorpusHelp {
           murmurmark corpus lexical build|replay|status
                                       [--write-manifest docs/testing/lexical-accuracy-reference-corpus-v1-manifest.json]
           murmurmark corpus lexical-seed-v1 preflight|freeze|next|grade|review|progress|evaluate|status|replay|all
+          murmurmark corpus lexical-seed-v1 audit|audit-replay|verify-drafts
                                       [--policy policies/human-reviewed-lexical-seed-v1.json]
           murmurmark corpus remote-cluster-purity-v1 import SESSION SOURCE --source-id ID
                                       [--trust-grade independent_machine] [--local-speaker NAME]

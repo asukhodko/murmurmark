@@ -997,9 +997,11 @@ nodes:
     notes: |
       Fingerprint-bound очередь заморожена из двух реальных встреч: 1x1/group, Me/remote,
       headphones_or_low_leak/speaker_playback. Материализованы 24 primary intervals и четыре blind
-      repeats; на 21 декабря REVIEW_REQUIRED, 8/28. Осталось 20 прямых ответов для
-      WER/CER/domain terms. Machine agreement и cloud transcript не являются reference evidence;
-      private text не попадает в tracked artifacts, production ASR не меняется.
+      repeats; на 22 декабря REVIEW_REQUIRED, 8/28. Осталось 20 прямых ответов.
+      Аудит 24/24 от Whisper до Markdown завершён с диагностическим EVIDENCE_BOUND.
+      Проверить стыки окон с пересечением. 20 черновиков и human_verified не входят
+      в слепой эталон. Production ASR не меняется, частные тексты остаются локально.
+      Отчёт: docs/research/2026-12-22-lexical-seed-lineage-v1.md.
 
   quality-session-scoped-lexical-context-v1:
     title: "Session-Scoped Lexical Context v1"

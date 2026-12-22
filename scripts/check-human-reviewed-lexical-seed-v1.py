@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 from pathlib import Path
 import struct
@@ -227,7 +228,121 @@ def command_args(policy_path: Path, sessions: Path, out: Path) -> list[str]:
     ]
 
 
+def expect_error(reason: str, action: Any) -> None:
+    try:
+        action()
+    except REVIEW.CORE.SeedError as error:
+        assert reason in str(error), error
+    else:
+        raise AssertionError(f"expected {reason}")
+
+
+def check_lineage() -> None:
+    audit = REVIEW.audit
+    selected = {"id": "u", "start": 2, "end": 5, "role": "remote", "source_track": "remote",
+                "source_candidate_id": "c", "text": "один два"}
+    slot = {**selected, "utterance_id": "u", "hypothesis_text": selected["text"]}
+    rich = {"u": {**selected, "speaker_turns": [{"text": "один "}, {"text": "два"}]}}
+    rendered = audit.rendered_words(rich, "# header\n## 00:02 A\nодин\n## 00:02 B\nдва\n")
+    assert rendered == {"u": "один два"}
+    assert not audit.rendered_words(rich, "## 00:02 A\nодин\n## 00:02 B\nтри\n")
+    stages = {
+        "dialogue": {"u": selected}, "rich": rich, "rendered": rendered,
+        "candidates": {"c": {"id": "c", "source_track": "remote", "text_raw": "один два три",
+                              "source_segments": ["raw_remote_000001", "raw_remote_000002"]}},
+        "segments": {
+            "raw_remote_000001": {"source_track": "remote", "start": 2, "end": 4, "text": "один"},
+            "raw_remote_000002": {"source_track": "remote", "start": 3, "end": 5, "text": "два три"},
+        },
+        "remote": [{"offsets": {"from": 2000, "to": 4000}, "text": "ноль один"},
+                   {"offsets": {"from": 3000, "to": 5000}, "text": "два три"}],
+    }
+    trace = audit.trace(slot, stages)
+    assert trace["max_decode_overlap_sec"] == 1
+    assert trace["changes"]["primary_asr_to_segments"]["deletions"] == 1
+    assert trace["changes"]["candidate_to_selected"]["deletions"] == 1
+    assert "primary_asr" not in audit.comparison("один два", slot, trace, {"domain_terms": []})
+    stages["remote"][0]["offsets"]["from"] = 2200
+    assert audit.trace(slot, stages)["status"] == "decode_bounds_conflict"
+    stages.pop("segments")
+    assert audit.trace(slot, stages)["status"] == "segment_unlinked"
+
+
+def check_assisted(policy_path: Path, sessions: Path, out: Path) -> None:
+    audit = REVIEW.audit
+    args = (policy_path, SEED.load_policy(policy_path), sessions, out)
+    bundle = SEED.load_bundle(*args)
+    queue = bundle["queue"]
+    repeated = {row["item_id"] for row in queue if row["kind"] == "repeat"}
+    blind = next(row for row in queue if row["item_id"] not in repeated)
+    SEED.save_answer(out, bundle, blind["slot_id"], "exact_text", "независимый ответ")
+    before = (out / SEED.ANSWERS).read_bytes()
+    labels = out / audit.DRAFTS / "labels.jsonl"
+    rows = []
+    for slot in queue:
+        if slot == blind:
+            continue
+        rows.append({
+            "schema": "murmurmark.independent_audio_model_label/v1", "truth_grade": audit.MODEL,
+            "human_verified": False, "issue": "clear", "draft_text": "секретная подсказка",
+            "clip_sha256": slot["clip"]["sha256"],
+            **{k: slot[k] for k in ("slot_id", "session_alias", "role", "start", "end")},
+        })
+    mixed = next(row for row in queue if row["kind"] == "primary" and row["item_id"] in repeated)
+    next(row for row in rows if row["slot_id"] == mixed["slot_id"]).update(issue="mixed", draft_text=None)
+    SEED.write_jsonl(labels, rows)
+    paths = (SEED.QUEUE, SEED.ANSWERS, SEED.SLOTS, SEED.ARTIFACTS, SEED.FREEZE)
+    manifest = {
+        "schema": "murmurmark.independent_audio_model_annotation_batch/v1", "truth_grade": audit.MODEL,
+        "automatic_import_as_human": False, "production_hypotheses_consulted": False,
+        "input_sha256": {p.name: SEED.sha256(out / p) for p in paths},
+        "queue_sha256": SEED.sha256(out / SEED.QUEUE),
+        "metrics": {"count": len(rows), "labels_sha256": SEED.sha256(labels)},
+    }
+    SEED.write_json(labels.parent / "manifest.json", manifest)
+    with patch.object(REVIEW.CORE, "play"), patch("builtins.input", return_value=""):
+        assert REVIEW.verify_drafts(*args) == 0
+        assert not (out / audit.VERIFIED).exists()
+    with patch.object(REVIEW.CORE, "play"), patch("builtins.input", side_effect=["/assist", "/ok", "/q"]):
+        assert REVIEW.verify_drafts(*args) == 0
+    assert SEED.read_json(out / audit.VERIFIED)["items"][mixed["slot_id"]]["outcome"] == "shown"
+    repeat = next(row for row in queue if row["kind"] == "repeat" and row["item_id"] == mixed["item_id"])
+    bundle = SEED.load_bundle(*args)
+    expect_error("draft_already_shown", lambda: REVIEW.check_blind(out, bundle, repeat["slot_id"]))
+    with patch.object(REVIEW.CORE, "play"), patch("builtins.input", side_effect=[
+        "/assist", "/m", "/к", "/ok", "поправленный текст", "/q",
+    ]):
+        assert REVIEW.verify_drafts(*args) == 0
+    with patch("sys.stdout", new_callable=io.StringIO) as stdout:
+        assert audit.audit(*args, replay=False) == 0
+        serialized = stdout.getvalue()
+        assert "подсказка" not in serialized and "независимый" not in serialized
+        summary = SEED.read_json(out / audit.AUDIT / "report.json")["summary"]
+        assert summary["diagnostic_decision"] == "EVIDENCE_BOUND"
+        assert summary["blind_decision"] == "REVIEW_REQUIRED"
+        assert summary["human_reviewed"]["selected"]["compared"] == 1
+        assert summary["human_verified"]["selected"]["compared"] == 2
+        assert summary["model_disagreement"]["selected"]["compared"] == 6
+        assert summary["repeats"]["compared"] == 0 and summary["verified_slots"] == 3
+    assert audit.audit(*args, replay=True) == 0
+    assert (out / SEED.ANSWERS).read_bytes() == before
+    assert not (out / SEED.REPORT).exists()
+    SEED.write_json(sessions / "group/derived/raw_segments.json", {"segments": []})
+    expect_error("audit_sources_stale", lambda: audit.audit(*args, replay=True))
+    SEED.write_jsonl(labels, rows[:-1])
+    expect_error("draft_labels_stale", lambda: audit.load_drafts(out, bundle))
+    manifest["metrics"]["labels_sha256"] = SEED.sha256(labels)
+    SEED.write_json(labels.parent / "manifest.json", manifest)
+    expect_error("draft_coverage_invalid", lambda: audit.load_drafts(out, bundle))
+    rows[-1]["draft_text"] = "другая версия подсказки"
+    SEED.write_jsonl(labels, rows)
+    manifest["metrics"]["labels_sha256"] = SEED.sha256(labels)
+    SEED.write_json(labels.parent / "manifest.json", manifest)
+    expect_error("draft_batch_changed", lambda: audit.load_drafts(out, bundle))
+
+
 def check() -> None:
+    check_lineage()
     assert REVIEW.parse_review_input("/r") == ("replay", None)
     assert REVIEW.parse_review_input("/к") == ("replay", None)
     assert REVIEW.parse_review_input("/Ш") == ("inaudible", None)
@@ -281,6 +396,9 @@ def check() -> None:
         assert all("hypothesis_text" in row for row in slots)
         assert all("hypothesis_text" not in row for row in queue)
         by_item = {row["item_id"]: row for row in slots}
+        assisted_out = sessions / "_reports/assisted"
+        run(["freeze", *command_args(policy_path, sessions, assisted_out)])
+        check_assisted(policy_path, sessions, assisted_out)
         run(["evaluate", *base], expected=2)
         incomplete = SEED.read_json(out / SEED.REPORT)
         assert incomplete["decision"] == "REVIEW_REQUIRED"

@@ -1,6 +1,6 @@
 # Current Goal
 
-Updated: 2026-12-21
+Updated: 2026-12-22
 
 This document expands the single executable goal from `docs/roadmap/murmurmark-cli-roadmap.plan.yaml`.
 `scripts/check-planning-consistency.py` keeps the README, roadmap and OpsKarta wording aligned.
@@ -39,7 +39,10 @@ ASR, [медианная задержка перед FIR](../research/2026-12-21
 ## Следующие этапы
 
 **Local ASR Engine Comparison v1**: сравнить локальные движки на одинаковом входе.
-Ручная разметка Human-Reviewed Lexical Seed остаётся приостановленной.
+[Аудит Human-Reviewed Lexical Seed](../research/2026-12-22-lexical-seed-lineage-v1.md)
+завершён отдельно: 24/24 цепочки прослежены, слепая разметка остаётся на 8/28.
+Перед сравнением движков отдельно проверить стыки перекрывающихся окон. Черновики и
+проверка с подсказками не заменяют прямой эталон.
 [Совместимость архива](2026-12-21-archive-compatibility.md) и
 [защита публикации и хранения](2026-12-21-publication-storage.md) остаются обязательными.
 
