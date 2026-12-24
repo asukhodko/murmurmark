@@ -288,6 +288,24 @@ class Ownership(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "summary_mismatch"):
                 reader["archive"](root, digest)
 
+    def test_blind_reference_rejects_agent_stale_and_nonqueued_answers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp).resolve()
+            path = out / "reference.json"
+            summary = {"seal": "current", "review": [{"id": "blind"}]}
+            data = {"source": "reference", "seal": "current", "answers": {"blind": {"owner": "mixed"}}}
+            corpus.store(path, data)
+            read = reader["reference_answers"]
+            self.assertEqual(read(out, summary, corpus.sha(path)), data["answers"])
+            with self.assertRaisesRegex(ValueError, "digest_mismatch"):
+                read(out, summary, "wrong")
+            for alteration in ({"source": "diagnostics"}, {"seal": "older"}, {"answers": {}},
+                               {"answers": {"outside": {"owner": "me"}}}):
+                path.unlink()
+                corpus.store(path, {**data, **alteration})
+                with self.assertRaisesRegex(ValueError, "wrong_reference|outside_blind_queue"):
+                    read(out, summary, corpus.sha(path))
+
     def test_frozen_inventory_permits_added_but_not_changed_receipts(self):
         root = Path.cwd().resolve()
         rec = {"name": "meeting", "files": {"session.json": "original"}}

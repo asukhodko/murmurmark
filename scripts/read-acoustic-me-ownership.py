@@ -21,7 +21,7 @@ import soundfile as sf
 
 import acoustic_me_corpus as corpus
 from acoustic_me_corpus import local, read, require, sha
-from acoustic_me_evaluation import score
+from acoustic_me_evaluation import qualify, score
 
 audit = runpy.run_path(str(Path(__file__).with_name("audit-acoustic-me-ownership.py")))
 
@@ -57,12 +57,22 @@ def frozen_session(root, key, rec):
     return session, receipts
 
 
-def replay_frozen(root, digest):
+def reference_answers(out, summary, digest):
+    data = checked(local(out, "reference.json"), digest)
+    require(data["seal"] == summary["seal"] and data["source"] == "reference", "wrong_reference")
+    answers = data["answers"]
+    slots = {slot["id"] for slot in summary["review"]}
+    require(isinstance(answers, dict) and answers and answers.keys() <= slots, "outside_blind_queue")
+    return answers
+
+
+def replay_frozen(root, digest, reference_digest=None):
     """Recompute the sealed audit without updating any checkpoint or accepting new evidence."""
     out = corpus.private(root)
     with local(out, "experiment.lock").open("rb") as lock:
         fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        summary, inputs, _ = archive(root, digest)
+        summary, inputs, records = archive(root, digest)
+        answers = None if reference_digest is None else reference_answers(out, summary, reference_digest)
         require(corpus.load(root) == inputs, "input_changed")
         seal = checked(local(out, "seal.json"), summary["seal"])
         require(audit["version"](out) == seal, "changed_experiment")
@@ -72,9 +82,15 @@ def replay_frozen(root, digest):
             require(audit["content_sha256"](result) == summary["cases"][key], "nondeterministic_replay")
             require(frozen_session(root, key, rec) == (session, added), "inventory_changed_during_replay")
             require(audit["version"](out) == seal, "changed_experiment")
-            print(f"{key} replay verified; later_receipts={','.join(added) or 'none'}", flush=True)
+            print(f"{key} replay verified; later_receipts={','.join(added) or 'none'}",
+                  file=sys.stderr if answers is not None else sys.stdout, flush=True)
         require(corpus.load(root) == inputs, "input_changed")
-        print(f"{summary['decision']} {len(inputs)} verified; scope=frozen_inputs_only")
+        if answers is None:
+            print(f"{summary['decision']} {len(inputs)} verified; scope=frozen_inputs_only")
+        else:
+            require(sha(local(out, "reference.json")) == reference_digest, "changed_reference")
+            controls = {k: rec for k, rec in records.items() if k.startswith("H")}
+            print(json.dumps(qualify(controls, answers), sort_keys=True))
 
 
 def play(root, session, slot):
@@ -114,10 +130,12 @@ def main():
     mode.add_argument("--diagnostics-sha256")
     mode.add_argument("--replay-frozen", action="store_true",
                       help="recompute on original inputs, allowing only added compaction receipts")
+    mode.add_argument("--reference-sha256",
+                      help="score independent blind answers only after full frozen replay")
     args = parser.parse_args()
     root = args.sessions_root.absolute()
-    if args.replay_frozen:
-        replay_frozen(root, args.summary_sha256)
+    if args.replay_frozen or args.reference_sha256 is not None:
+        replay_frozen(root, args.summary_sha256, args.reference_sha256)
         return
     summary, inputs, cases = archive(root, args.summary_sha256)
     if args.play is not None:
