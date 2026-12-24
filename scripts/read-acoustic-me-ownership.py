@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 from pathlib import Path
 import runpy
@@ -43,6 +44,39 @@ def archive(root, digest):
     return summary, inputs["cases"], cases
 
 
+def frozen_session(root, key, rec):
+    """Keep the original absolute ASR paths. Only new housekeeping receipts may differ."""
+    session = local(root, rec["name"])
+    require(session.parent == root, "invalid_folder")
+    current = corpus.capture(session, key.startswith("L"))
+    added = current["files"].keys() - rec["files"].keys()
+    require(added <= {"derived/retention/derived_compaction.json",
+                      "derived/retention/derived_compaction.pending.json"}, "unexpected_new_evidence")
+    receipts = {path: current["files"].pop(path) for path in sorted(added)}
+    require(current == rec, "input_changed")
+    return session, receipts
+
+
+def replay_frozen(root, digest):
+    """Recompute the sealed audit without updating any checkpoint or accepting new evidence."""
+    out = corpus.private(root)
+    with local(out, "experiment.lock").open("rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        summary, inputs, _ = archive(root, digest)
+        require(corpus.load(root) == inputs, "input_changed")
+        seal = checked(local(out, "seal.json"), summary["seal"])
+        require(audit["version"](out) == seal, "changed_experiment")
+        for key, rec in sorted(inputs.items()):
+            session, added = frozen_session(root, key, rec)
+            result, _ = audit["measure"](session, key, rec)
+            require(audit["content_sha256"](result) == summary["cases"][key], "nondeterministic_replay")
+            require(frozen_session(root, key, rec) == (session, added), "inventory_changed_during_replay")
+            require(audit["version"](out) == seal, "changed_experiment")
+            print(f"{key} replay verified; later_receipts={','.join(added) or 'none'}", flush=True)
+        require(corpus.load(root) == inputs, "input_changed")
+        print(f"{summary['decision']} {len(inputs)} verified; scope=frozen_inputs_only")
+
+
 def play(root, session, slot):
     """Prepare both original tracks before playing either. Keep each recording's own clock."""
     folder = local(root, session["name"])
@@ -78,8 +112,13 @@ def main():
     mode.add_argument("--queue", action="store_true")
     mode.add_argument("--play", metavar="SLOT")
     mode.add_argument("--diagnostics-sha256")
+    mode.add_argument("--replay-frozen", action="store_true",
+                      help="recompute on original inputs, allowing only added compaction receipts")
     args = parser.parse_args()
     root = args.sessions_root.absolute()
+    if args.replay_frozen:
+        replay_frozen(root, args.summary_sha256)
+        return
     summary, inputs, cases = archive(root, args.summary_sha256)
     if args.play is not None:
         matches = [s for s in summary["review"] if s["id"] == args.play]

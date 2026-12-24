@@ -288,6 +288,60 @@ class Ownership(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "summary_mismatch"):
                 reader["archive"](root, digest)
 
+    def test_frozen_inventory_permits_added_but_not_changed_receipts(self):
+        root = Path.cwd().resolve()
+        rec = {"name": "meeting", "files": {"session.json": "original"}}
+        added = {f"derived/retention/derived_compaction{suffix}.json": "new" for suffix in ("", ".pending")}
+        current = dict(rec, files={**rec["files"], **added})
+        with patch.object(corpus, "capture", side_effect=lambda *_: deepcopy(current)):
+            with self.assertRaisesRegex(ValueError, "input_changed"):
+                corpus.verify(root, "D01", rec)
+            self.assertEqual(reader["frozen_session"](root, "D01", rec), (root / "meeting", added))
+            for name in added:
+                older = dict(rec, files={**rec["files"], name: "different"})
+                with self.assertRaisesRegex(ValueError, "input_changed"):
+                    reader["frozen_session"](root, "D01", older)
+            current["files"]["derived/review/answers.json"] = "new"
+            with self.assertRaisesRegex(ValueError, "unexpected_new_evidence"):
+                reader["frozen_session"](root, "D01", rec)
+
+    def test_frozen_replay_rechecks_evidence_and_never_resaves_it(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(corpus, "HISTORY", ()):
+            root = Path(tmp).resolve()
+            out = corpus.private(root)
+            session = root / "lab"
+            corpus.store(session / "session.json", {"session_id": "lab-id"})
+            corpus.store(session / corpus.LAB / "inspection.json", {"accepted": True})
+            corpus.store(session / corpus.LAB / "phase_inventory.jsonl", {
+                "kind": "silence", "accepted": True, "analysis_start_sec": 1, "analysis_end_sec": 2})
+            for i, name in enumerate((*corpus.RAW, corpus.CLEAN, corpus.MIC_ASR)):
+                path = session / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                sf.write(path, np.zeros(24000 + i), sound.RATE,
+                         format="CAF" if path.suffix == ".caf" else "WAV")
+            inputs = corpus.freeze(root, [], session.name, [], [])
+            corpus.store(out / "inputs.json", inputs)
+            (out / "experiment.lock").touch()
+            for action in ("seal", "run"):
+                runner["evaluate"](root, out, inputs["cases"], action, None)
+            digest = corpus.sha(out / "summary.json")
+            checkpoint = out / "cases/L01.json"
+            stamp = checkpoint.stat().st_mtime_ns
+            reader["replay_frozen"](root, digest)
+            self.assertEqual(checkpoint.stat().st_mtime_ns, stamp)
+            self.assertEqual(corpus.sha(out / "summary.json"), digest)
+            with patch.dict(reader["audit"], measure=lambda *_: ({}, 0.1)):
+                with self.assertRaisesRegex(ValueError, "nondeterministic"):
+                    reader["replay_frozen"](root, digest)
+            later = session / corpus.LAB / "new.json"
+            corpus.store(later, {})
+            with self.assertRaisesRegex(ValueError, "unexpected_new_evidence"):
+                reader["replay_frozen"](root, digest)
+            later.unlink()
+            (session / corpus.RAW[0]).write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "input_changed"):
+                reader["replay_frozen"](root, digest)
+
     def test_blind_play_checks_both_sources_and_cleans_up(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
