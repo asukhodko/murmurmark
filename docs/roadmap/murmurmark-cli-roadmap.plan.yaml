@@ -40,7 +40,7 @@ nodes:
       сохранить слова/порядок/роли и разделить remote-участников по голосу внутри сессии, оставляя
       слабые места явным unknown. Notes, summaries, retrieval и work proposals являются optional
       derivatives. Проверенные публикации доступны и после обновления и очистки.
-      Теперь измеряем ошибки голосов, затем слов на независимых эталонах. В работе может быть
+      Сначала вернуть пропуски на стыках и проверить Me. Затем голоса, ASR и лексика. В работе может быть
       только одна исполнимая цель.
       Подробная история экспериментов сохранена в
       docs/history/murmurmark-cli-roadmap-through-2026-07-19.plan.yaml.
@@ -282,46 +282,25 @@ nodes:
     parent: murmurmark-cli
     deps: [product-release-quality-cli, corpus-regression]
     status: done
-    effort: 8
+    effort: 32
     notes: |
       Завершено. Optional heavy candidates отделены от первого handoff, enrichment ограничен
       явным бюджетом, resume и safe suggested review проверяются по свежим fingerprints, а
       terminal review публикуется как bounded manual decisions. Frozen cache/resume corpus проходит
       3/3 с p90 ratio 0.059041, без dead ends/stale handoffs; SPNE exact reuse проходит 2/2.
 
-  product-authoritative-incremental-asr-v1:
-    title: "Authoritative Incremental ASR v1"
-    kind: task
-    parent: murmurmark-cli
-    deps: [product-reliable-final-handoff-v1, corpus-regression]
-    status: done
-    effort: 8
-    notes: |
+      Authoritative Incremental ASR v1 (product-authoritative-incremental-asr-v1):
       Завершено split decision. Strict v2 identity, atomic completion, integrity и byte-identical
       interrupted-batch replay — PROMOTE. Историческая median cache reduction 0.989398. Live-origin
       — DO_NOT_PROMOTE: 0/30 authoritative proofs на трёх real sessions; fallback остаётся batch ASR.
 
-  product-canonical-live-asr-producer-v1:
-    title: "Canonical Live ASR Producer v1"
-    kind: task
-    parent: murmurmark-cli
-    deps: [product-authoritative-incremental-asr-v1, corpus-regression]
-    status: done
-    effort: 8
-    notes: |
+      Canonical Live ASR Producer v1 (product-canonical-live-asr-producer-v1):
       Завершено DO_NOT_PROMOTE. Remote producer даёт exact canonical 60s/5s chunks и strict parity
       3/3, но historical replay не заменяет recording-time evidence, а modeled wall reduction всего
       2.8651%..4.1040% из-за параллельного mic critical-path. Обычный live не запускает producer;
       evidence flag и promotion gate сохраняют quarantine и batch fallback.
 
-  product-causal-canonical-mic-asr-v1:
-    title: "Causal Canonical Mic ASR v1"
-    kind: task
-    parent: murmurmark-cli
-    deps: [product-canonical-live-asr-producer-v1, corpus-regression]
-    status: done
-    effort: 8
-    notes: |
+      Causal Canonical Mic ASR v1 (product-causal-canonical-mic-asr-v1):
       Завершено DO_NOT_PROMOTE. На трёх frozen real sessions ни одно из 147 raw-fallback окон не
       совпало с final canonical mic; exact hard audio 0/8743.1315s. Prefix 5/30/120s также не дал
       byte-identical local-FIR PCM. Текущие Echo statistics, delay/fit и guarded branch selection
@@ -331,7 +310,7 @@ nodes:
     title: "Remote Speaker Evidence Map v1"
     kind: task
     parent: murmurmark-cli
-    deps: [quality-operational-rebaseline-v1, corpus-regression, product-causal-canonical-mic-asr-v1]
+    deps: [quality-operational-rebaseline-v1, corpus-regression, product-reliable-final-handoff-v1]
     status: done
     effort: 6
     notes: |
@@ -970,12 +949,36 @@ nodes:
       История только для чтения с предупреждением. ASR, review, экспорт, pins и окно 48 ч не изменены.
       Итог: docs/project/2026-12-22-durable-attributed-transcript.md.
 
+  quality-boundary-centered-asr-recovery-v1:
+    title: "Boundary-Centered ASR Recovery v1"
+    kind: task
+    parent: murmurmark-cli
+    deps: [product-durable-attributed-transcript-v1, quality-bounded-evidence-compute-v1]
+    status: current
+    effort: 8
+    notes: |
+      Восстановление минимальных пропусков после сравнения принятых и отвергнутых строк,
+      двух дорожек и короткого окна на стыке. Протокол: docs/project/2026-12-24-boundary-centered-asr-recovery.md.
+      Допуск: 10 подтверждённых пропусков в трёх встречах, не менее половины,
+      без регрессий и не более 5% дополнительного времени. Нужен прямой эталон.
+
+  quality-acoustic-me-ownership-v1:
+    title: "Acoustic Me Ownership v1"
+    kind: task
+    parent: murmurmark-cli
+    deps: [quality-boundary-centered-asr-recovery-v1, quality-adaptive-reference-alignment-v1]
+    status: next
+    effort: 8
+    notes: |
+      Проверить принадлежность слов Me по обеим дорожкам на фиксированной сборке.
+      Защитить короткие ответы, перебивания и двойную речь. Не переносить слова по сходству текста.
+
   quality-modern-remote-diarization-v1:
     title: "Modern Remote Diarization v1"
     kind: task
     parent: murmurmark-cli
-    deps: [product-durable-attributed-transcript-v1, quality-remote-speaker-coverage-v3]
-    status: current
+    deps: [quality-acoustic-me-ownership-v1, quality-remote-speaker-coverage-v3]
+    status: later
     effort: 8
     notes: |
       Сначала Transcript Quality Benchmark v1: заморозить контроль по встречам и уровни эталона.
@@ -988,15 +991,26 @@ nodes:
     kind: task
     parent: murmurmark-cli
     deps: [quality-modern-remote-diarization-v1]
-    status: next
+    status: later
     effort: 8
     notes: |
       Сравнить whisper.cpp и локальные альтернативы для русского языка при одинаковом
       ресурсном профиле. Учитывать стоимость, время до атрибутированного текста, границы
       слов, роли и качество по ручному эталону. Без эталона допустим только замер скорости
       и сохранности, не вывод о точности и не замена production ASR.
-      Дальнейшие гипотезы: принадлежность слов по двум дорожкам, расчёт во время записи,
+      Дальнейшие гипотезы: расчёт во время записи,
       единая реконструкция разговора. Результат live не подменяет batch.
+
+  quality-engineering-vocabulary-v1:
+    title: "Engineering Vocabulary & Context v1"
+    kind: task
+    parent: murmurmark-cli
+    deps: [quality-asr-engine-comparison-v1]
+    status: later
+    effort: 5
+    notes: |
+      Сопоставить чтение терминов, сокращений и названий с независимым эталоном.
+      Подготовка словаря не разрешает подсказки ASR без проверки Session-Scoped Lexical Context.
 
   quality-human-reviewed-lexical-seed-v1:
     title: "Human-Reviewed Lexical Seed v1"
@@ -1018,7 +1032,7 @@ nodes:
     title: "Session-Scoped Lexical Context v1"
     kind: task
     parent: murmurmark-cli
-    deps: [quality-human-reviewed-lexical-seed-v1, quality-asr-engine-comparison-v1]
+    deps: [quality-human-reviewed-lexical-seed-v1, quality-engineering-vocabulary-v1]
     status: blocked
     effort: 10
     notes: |
@@ -1065,11 +1079,14 @@ views:
         title: "Готовая основа"
         nodes: [corpus-regression, quality-transcript-perfection-corpus-v1, quality-residual-transcript-integrity-hardening-v1, quality-remote-speaker-boundary-minority-segmentation-v1, quality-post-segmentation-transcript-rebaseline-v1, quality-capture-continuity-loss-closure-v1, quality-remote-unknown-evidence-recovery-v1, product-speaker-resolved-transcript-terminal-gate-instrument-v1, quality-speaker-bounded-chronology-arbitration-v1, product-one-command-meeting-lifecycle-v1, product-publication-storage-reliability-v1, product-durable-attributed-transcript-v1]
       current:
-        title: "Независимый эталон и разделение голосов"
-        nodes: [quality-modern-remote-diarization-v1]
+        title: "Пропуски на стыках ASR"
+        nodes: [quality-boundary-centered-asr-recovery-v1]
       next:
-        title: "Сравнение локальных ASR"
-        nodes: [quality-asr-engine-comparison-v1]
+        title: "Принадлежность слов Me"
+        nodes: [quality-acoustic-me-ownership-v1]
+      later:
+        title: "Голоса, движки ASR и инженерная лексика"
+        nodes: [quality-modern-remote-diarization-v1, quality-asr-engine-comparison-v1, quality-engineering-vocabulary-v1]
       compute-result:
         title: "Кэш и стыки окон ASR: DO_NOT_PROMOTE"
         nodes: [quality-bounded-evidence-compute-v1]
@@ -1100,9 +1117,6 @@ views:
           - research-reference-conditioned-target-me-separation-v2
           - product-release-quality-cli
           - product-reliable-final-handoff-v1
-          - product-authoritative-incremental-asr-v1
-          - product-canonical-live-asr-producer-v1
-          - product-causal-canonical-mic-asr-v1
           - research-remote-diarization
           - research-rich-transcript
           - research-speaker-map
@@ -1145,8 +1159,11 @@ views:
           - quality-adaptive-reference-alignment-v1
           - quality-bounded-evidence-compute-v1
           - product-durable-attributed-transcript-v1
+          - quality-boundary-centered-asr-recovery-v1
+          - quality-acoustic-me-ownership-v1
           - quality-modern-remote-diarization-v1
           - quality-asr-engine-comparison-v1
+          - quality-engineering-vocabulary-v1
           - quality-session-scoped-lexical-context-v1
           - product-speaker-resolved-transcript-terminal-gate-v1
       external:
@@ -1200,11 +1217,11 @@ views:
         title: "Сохранность публикации"
         nodes: [product-durable-attributed-transcript-v1]
       current:
-        title: "Эталон и проверка голосов"
-        nodes: [quality-modern-remote-diarization-v1]
+        title: "Пропуски на стыках ASR"
+        nodes: [quality-boundary-centered-asr-recovery-v1]
       planned:
-        title: "Точность слов"
-        nodes: [quality-asr-engine-comparison-v1]
+        title: "Роли, голоса, движки и лексика"
+        nodes: [quality-acoustic-me-ownership-v1, quality-modern-remote-diarization-v1, quality-asr-engine-comparison-v1, quality-engineering-vocabulary-v1]
       unknown:
         title: "Доказанный attribution bound"
         nodes: [quality-capture-continuity-loss-closure-v1, quality-remote-unknown-evidence-recovery-v1]
@@ -1245,9 +1262,6 @@ views:
           - research-reference-conditioned-target-me-separation-v2
           - product-release-quality-cli
           - product-reliable-final-handoff-v1
-          - product-authoritative-incremental-asr-v1
-          - product-canonical-live-asr-producer-v1
-          - product-causal-canonical-mic-asr-v1
           - research-remote-diarization
           - research-rich-transcript
           - research-speaker-map
@@ -1290,8 +1304,11 @@ views:
           - quality-adaptive-reference-alignment-v1
           - quality-bounded-evidence-compute-v1
           - product-durable-attributed-transcript-v1
+          - quality-boundary-centered-asr-recovery-v1
+          - quality-acoustic-me-ownership-v1
           - quality-modern-remote-diarization-v1
           - quality-asr-engine-comparison-v1
+          - quality-engineering-vocabulary-v1
           - quality-human-reviewed-lexical-seed-v1
           - quality-session-scoped-lexical-context-v1
           - product-speaker-resolved-transcript-terminal-gate-v1
@@ -1301,8 +1318,8 @@ x:
   exec:
     program:
       nearest_goal: >-
-        Modern Remote Diarization v1: подготовить независимый эталон и сравнить локальное разделение голосов с Coverage v3 на тех же словах и интервалах. Проверить смешение, редкие голоса и наложения, не подменяя точность покрытием.
-      success_by_next_sync: "Зафиксировать независимые встречи, аудио, эталоны, пороги и показатели Coverage v3."
+        Boundary-Centered ASR Recovery v1: восстановить речь на стыках окон ASR без двойных вставок, эха и смены автора. Проверить обе дорожки, независимый контроль и стоимость до допуска в основной конвейер.
+      success_by_next_sync: "Заморозить контроль и сверить пять пропусков на двух дорожках."
     defaults:
       status_progress:
         done: 1.0
@@ -1323,13 +1340,13 @@ x:
           sync_note: "Запись и обработка одной командой. Восстановлены все 73 публикации, попадание в архив не разрешает экспорт."
           next_sync_goal: "Сохранять baseline и frozen corpus неизменными."
       current-quality:
-        title: "Modern Remote Diarization v1"
-        scope_nodes: [quality-modern-remote-diarization-v1]
+        title: "Boundary-Centered ASR Recovery v1"
+        scope_nodes: [quality-boundary-centered-asr-recovery-v1]
         kind: main
         mgmt:
           health: yellow
-          sync_note: "Сохранность номеров голосов доказана на корпусе. Для проверки точности нужен независимый эталон."
-          next_sync_goal: "Сравнить с Coverage v3 на фиксированных словах и интервалах, отдельно проверить редкие голоса и наложения."
+          sync_note: "Сборка по центру может потерять распознанные слова. Кандидат изолирован."
+          next_sync_goal: "Проверить пропуски, эхо и бюджет с независимым эталоном."
       dependent-path:
         title: "Сходимость транскрибации"
         scope_nodes:
@@ -1372,8 +1389,11 @@ x:
           - quality-adaptive-reference-alignment-v1
           - quality-bounded-evidence-compute-v1
           - product-durable-attributed-transcript-v1
+          - quality-boundary-centered-asr-recovery-v1
+          - quality-acoustic-me-ownership-v1
           - quality-modern-remote-diarization-v1
           - quality-asr-engine-comparison-v1
+          - quality-engineering-vocabulary-v1
           - quality-human-reviewed-lexical-seed-v1
           - quality-session-scoped-lexical-context-v1
           - product-speaker-resolved-transcript-terminal-gate-v1
@@ -1381,7 +1401,7 @@ x:
         mgmt:
           health: yellow
           sync_note: "Terminal instrument отделяет независимые blockers; word-level localization сократил chronology-ось до 37.14s без transcript mutation."
-          next_sync_goal: "Эталон и сравнение голосов, затем локальных ASR. Для lexical seed остаются 20 ответов."
+          next_sync_goal: "После стыков: Me, голоса, локальные ASR и лексика. Для lexical seed остаются 20 ответов."
     edges:
       - from: working-now
         to: current-quality

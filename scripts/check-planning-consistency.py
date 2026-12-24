@@ -55,9 +55,6 @@ CRITICAL_PATH = (
     "research-reference-conditioned-target-me-separation-v2",
     "product-release-quality-cli",
     "product-reliable-final-handoff-v1",
-    "product-authoritative-incremental-asr-v1",
-    "product-canonical-live-asr-producer-v1",
-    "product-causal-canonical-mic-asr-v1",
     "research-remote-diarization",
     "research-rich-transcript",
     "research-speaker-map",
@@ -100,8 +97,11 @@ CRITICAL_PATH = (
     "quality-adaptive-reference-alignment-v1",
     "quality-bounded-evidence-compute-v1",
     "product-durable-attributed-transcript-v1",
+    "quality-boundary-centered-asr-recovery-v1",
+    "quality-acoustic-me-ownership-v1",
     "quality-modern-remote-diarization-v1",
     "quality-asr-engine-comparison-v1",
+    "quality-engineering-vocabulary-v1",
     "quality-session-scoped-lexical-context-v1",
     "product-speaker-resolved-transcript-terminal-gate-v1",
 )
@@ -624,10 +624,20 @@ def validate_dependencies(nodes: dict, current_goal_id: str) -> None:
         and nodes["quality-bounded-evidence-compute-v1"].get("status") == "done"
         and "DO_NOT_PROMOTE" in nodes["quality-bounded-evidence-compute-v1"]["notes"]
         and nodes["product-durable-attributed-transcript-v1"].get("status") == "done"
-        and nodes["quality-modern-remote-diarization-v1"].get("status") == "current"
-        and nodes["quality-asr-engine-comparison-v1"].get("status") == "next",
-        "preserve both negative decisions; recover publications before comparing voices and ASR",
+        and nodes["quality-boundary-centered-asr-recovery-v1"].get("status") == "current"
+        and nodes["quality-acoustic-me-ownership-v1"].get("status") == "next"
+        and nodes["quality-modern-remote-diarization-v1"].get("status") == "later"
+        and nodes["quality-asr-engine-comparison-v1"].get("status") == "later"
+        and nodes["quality-engineering-vocabulary-v1"].get("status") == "later",
+        "preserve prior decisions; recover missing speech before testing roles, voices, ASR and terminology",
     )
+    handoff = nodes["product-reliable-final-handoff-v1"]
+    for archived in (
+        "product-authoritative-incremental-asr-v1",
+        "product-canonical-live-asr-producer-v1",
+        "product-causal-canonical-mic-asr-v1",
+    ):
+        require(handoff["status"] == "done" and archived in handoff["notes"], f"missing completed ASR step {archived}")
     require(
         "quality-speaker-bounded-chronology-arbitration-v1"
         in nodes["quality-word-level-chronology-localization-v1"].get("deps", []),

@@ -171,7 +171,8 @@ recall `0`, closing `ADVANCE_SEGMENTATION` and opening a bounded boundary experi
 Frozen Boundary and Minority-Voice Segmentation v1 subsequently closed `KEEP_COVERAGE_V3`: real
 boundary precision `0.044688`, speaker-count ratio `0.5`, minority recall `0.017161`, exact word
 conservation and byte-exact replay. The fresh rebaseline is complete. The [current goal](../project/current-goal.md)
-is **Modern Remote Diarization v1**, starting with independent references and a fixed Coverage v3 baseline.
+is **Boundary-Centered ASR Recovery v1**. Test missing words at ASR joins before local
+ownership, fixed-text diarization against Coverage v3, ASR engines and vocabulary.
 [Publication integrity](../project/2026-12-22-durable-attributed-transcript.md) remains distinct from
 speaker accuracy, access to audio, unresolved review and export eligibility.
 Notes, external writes and UI remain optional.

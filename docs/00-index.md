@@ -1,6 +1,6 @@
 # Documentation Index
 
-Current goal: [Modern Remote Diarization v1](project/current-goal.md), starting with independent references. [Archive recovery results](project/2026-12-22-durable-attributed-transcript.md). Next: local ASR engine comparison.
+Current goal: [Boundary-Centered ASR Recovery v1](project/current-goal.md). [Qualification protocol](project/2026-12-24-boundary-centered-asr-recovery.md). [Archive recovery results](project/2026-12-22-durable-attributed-transcript.md). Next: Acoustic Me Ownership v1, then voice separation, local ASR and terminology.
 Overlap-Aware ASR Chunk Reconciliation v1: [negative result](research/2026-12-22-overlap-aware-asr-chunk-reconciliation-v1.md),
 [contract](contracts/overlap-aware-asr-chunk-reconciliation-v1.md), [replay](runbooks/overlap-aware-asr-chunk-reconciliation-v1.md).
 Previous: [lexical audit](research/2026-12-22-lexical-seed-lineage-v1.md) and [Bounded Evidence Compute v1](research/2026-12-21-bounded-evidence-compute-v1.md).

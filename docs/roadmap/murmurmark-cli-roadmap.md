@@ -1,12 +1,12 @@
 # MurmurMark CLI Roadmap
-Updated: 2026-12-22
+Updated: 2026-12-24
 Это читаемое представление активного плана OpsKarta v3:
 
 - `docs/roadmap/murmurmark-cli-roadmap.plan.yaml`
 YAML владеет статусами и зависимостями. `docs/project/current-goal.md` раскрывает единственную
 исполняемую цель. Завершённые эксперименты остаются в `docs/research/`, `docs/testing/` и
 `docs/history/`, но не определяют текущий приоритет.
-Приоритет: [независимая проверка разделения голосов](../project/current-goal.md).
+Приоритет: [восстановление пропусков на стыках ASR](../project/current-goal.md).
 ## Правила Планирования
 - В работе находится ровно одна цель со статусом `current`.
 - Основной путь заканчивается надёжной speaker-resolved транскрибацией, а не производными заметками.
@@ -34,26 +34,9 @@ MurmurMark создаёт локальную, надёжную и проверя
 транскрибации. Они остаются необязательными и не конкурируют за ресурсы с её качеством.
 
 ## Что Уже Работает
-```mermaid
-flowchart LR
-    C["Durable two-track capture"]
-    E["Guarded Echo and Target-Me"]
-    T["Authoritative transcript"]
-    A["Audit and review evidence"]
-    S["Promoted remote speaker diarization"]
-    X["Guarded export and retention"]
-
-    C --> E --> T --> A --> S --> X
-```
-
-Поддерживаемый путь:
-
-```text
-murmurmark meeting -> первый Ctrl-C -> bounded authoritative lifecycle -> честный результат
-```
-
-Raw CAF и batch output authoritative. Live Shadow capture-safe, но advisory; он не выбирает
-финальный текст или speaker attribution.
+Команда `murmurmark meeting` после Ctrl-C завершает двухдорожечный захват и запускает batch:
+Echo / Target-Me → транскрибация → проверка → атрибуция → защищённый экспорт и хранение.
+Источники истины: raw CAF и batch. Live Shadow не выбирает итоговый текст или голоса.
 
 | Область | Состояние | Доказанный результат |
 |---|---|---|
@@ -105,8 +88,11 @@ Raw CAF и batch output authoritative. Live Shadow capture-safe, но advisory; 
 | Bounded Evidence Compute v1 | `done` | DO_NOT_PROMOTE: замеры фрагментов не доказывают ускорение встречи |
 | Overlap-Aware ASR Chunk Reconciliation v1 | `done` | [DO_NOT_PROMOTE](../research/2026-12-22-overlap-aware-asr-chunk-reconciliation-v1.md): ни одной правки на 592 контрольных стыках |
 | Durable Attributed Transcript & Archive Recovery v1 | `done` | Восстановлено чтение 73 публикаций, 62 контроля сохранены |
-| Modern Remote Diarization v1 | `current` | Заморозить эталон и сравнить голоса на одинаковом тексте |
-| Local ASR Engine Comparison v1 | `next` | Сопоставить точность и стоимость на одинаковом входе |
+| Boundary-Centered ASR Recovery v1 | `current` | [Сопоставить обе дорожки и короткое окно на границе](../project/2026-12-24-boundary-centered-asr-recovery.md) |
+| Acoustic Me Ownership v1 | `next` | Отличать локальную речь от эха, не теряя перебивания |
+| Modern Remote Diarization v1 | `later` | Заморозить эталон и сравнить голоса на одинаковом тексте |
+| Local ASR Engine Comparison v1 | `later` | Сопоставить точность и стоимость на одинаковом входе |
+| Engineering Vocabulary & Context v1 | `later` | Оценить термины и названия на фиксированном ASR |
 | Human-reviewed lexical seed v1 | `blocked` | Диагностика 24/24, слепых ответов 8/28, требуется ещё 20 |
 | Session-scoped lexical context v1 | `blocked` | Compact per-meeting context waits for direct lexical truth |
 | Speaker-resolved transcript terminal gate v1 | `blocked` | Final product pass waits for instrument and lexical context |
@@ -115,13 +101,12 @@ Raw CAF и batch output authoritative. Live Shadow capture-safe, но advisory; 
 
 ```mermaid
 flowchart TD
-    P["Чтение архива восстановлено"] --> B["Сейчас: независимый эталон"]
-    B --> V["Сравнение диаризации"] --> A["Сравнение локальных ASR"]
-    A -.-> W["Принадлежность слов по двум дорожкам"] --> U["Реконструкция разговора"]
-    A -.-> F["Вычисления во время записи"] --> U
+    P["Чтение архива восстановлено"] --> B["Восстановление речи на стыках ASR"]
+    B --> W["Проверка Me по двум дорожкам"] --> V["Сравнение диаризации"]
+    V --> A["Сравнение локальных ASR"] --> E["Инженерная терминология"]
     L["Отдельно: ручная разметка слов"] -.->|оценка точности| A
     L --> X["Контекст конкретной встречи"]
-    A --> X
+    E --> X
     X --> T["Итоговая проверка всех восьми критериев"]
 ```
 
@@ -271,21 +256,28 @@ frozen eligibility, области решения, provenance, bounded cancellat
 
 ### 42. Durable Attributed Transcript & Archive Recovery v1: `done`
 [Результат](../project/2026-12-22-durable-attributed-transcript.md): номера снова видны у 128 из 135 встреч. Историческая публикация не разрешает экспорт.
-### 43. Modern Remote Diarization v1: `current`
+### 43. Boundary-Centered ASR Recovery v1: `current`
+Сравнить отброшенные слова с коротким распознаванием на стыке и звуком второй дорожки.
+Защитить отрицания, повторы и ответы; не менять production без независимого подтверждения.
+### 44. Acoustic Me Ownership v1: `next`
+Проверить авторство локальных реплик на фиксированной сборке. Измерить ложные Me и потери собственной речи.
+### 45. Modern Remote Diarization v1: `later`
 Сначала эталон, затем сравнение с Coverage v3 при тех же словах. DER/JER только при сплошной разметке; отдельно редкие голоса, смешение и ложные назначения.
-### 44. Local ASR Engine Comparison v1: `next`
+### 46. Local ASR Engine Comparison v1: `later`
 Сравнить whisper.cpp с локальными альтернативами для русского языка. Измерять WER/CER,
 границы, атрибуцию, стоимость и время до текста на одинаковом оборудовании и входе.
 Без достаточного эталона не делать выводов о превосходстве модели.
 
-### 45. Human-Reviewed Lexical Seed v1: `blocked`
+### 47. Engineering Vocabulary & Context v1: `later`
+Проверить ошибки инженерных терминов на фиксированном движке. Отдельно оценить ущерб обычной речи.
+### 48. Human-Reviewed Lexical Seed v1: `blocked`
 [Аудит от ASR до публикации](../research/2026-12-22-lexical-seed-lineage-v1.md) завершён
 с диагностическим `EVIDENCE_BOUND`. После проверки стыков отдельно исследовать
 пропуски на обеих дорожках. Для прямого эталона `REVIEW_REQUIRED`: 8/28, ещё
 20 черновиков и ответы с подсказками не заменяют слепую разметку.
-### 46. Session-Scoped Lexical Context v1: `blocked`
+### 49. Session-Scoped Lexical Context v1: `blocked`
 Короткий контекст конкретной встречи требует прямого эталона и проверки на нескольких сессиях.
-### 47. Speaker-Resolved Transcript Terminal Gate v1: `blocked`
+### 50. Speaker-Resolved Transcript Terminal Gate v1: `blocked`
 `READY` требует прохождения всех восьми проверок на едином корпусе без усреднения.
 
 ## Границы

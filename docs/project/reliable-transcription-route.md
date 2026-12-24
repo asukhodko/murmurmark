@@ -527,8 +527,8 @@ is selected only while every source/output hash and the qualified algorithm hash
 
 ## Current Executable Goal
 
-**[Modern Remote Diarization v1](current-goal.md)** starts with an independent benchmark.
-Compare speaker attribution on the same words and intervals. [Archive recovery](2026-12-22-durable-attributed-transcript.md)
+**[Boundary-Centered ASR Recovery v1](current-goal.md)** tests a selective decode at ASR joins.
+[Protocol](2026-12-24-boundary-centered-asr-recovery.md): compare both tracks, protect short answers and never infer ownership from text. [Archive recovery](2026-12-22-durable-attributed-transcript.md)
 restored all 73 missing publications, but does not measure whether the assignments were correct.
 
 The [archive compatibility check](2026-12-21-archive-compatibility.md) verified 19 unchanged
@@ -569,18 +569,20 @@ Local mic multi-speaker остаётся условной веткой и отк
    `DO_NOT_PROMOTE`. Neither end-to-end speedup nor reader-visible duplicate removal was established.
 9. **Durable Attributed Transcript & Archive Recovery v1** is complete. Verified historical publications
    are readable without authorizing stale evidence for processing or export.
-10. **Modern Remote Diarization v1** is current. Start with **Transcript Quality Benchmark v1**: hold out entire
+10. **Boundary-Centered ASR Recovery v1** is current. Localize lost words before speaker assignment.
+11. **Acoustic Me Ownership v1** separates echo from real short replies and simultaneous speech.
+12. **Modern Remote Diarization v1**. Start with **Transcript Quality Benchmark v1**: hold out entire
     meetings, separate direct human evidence from diagnostics and include unflagged speech.
     Compare overlap, cluster purity, minority recall and false assignments at fixed words and timing.
-11. **Local ASR Engine Comparison v1** compares word accuracy and timing on identical inputs. Without
+13. **Local ASR Engine Comparison v1** compares word accuracy and timing on identical inputs. Without
     human references, throughput can be measured but accuracy cannot be claimed.
-12. **Human-Reviewed Lexical Seed v1** remains independently resumable; model agreement cannot fill its gaps.
-13. **Session-Scoped Lexical Context v1** stays blocked on direct truth and requires a frozen multi-session A/B.
-14. **Speaker-Resolved Transcript Terminal Gate v1** requires the North Star across capture, local
+14. **Engineering Vocabulary & Context v1** assesses technical names, acronyms and substitutions.
+15. **Human-Reviewed Lexical Seed v1** remains independently resumable; model agreement cannot fill its gaps.
+16. **Session-Scoped Lexical Context v1** stays blocked on direct truth and requires a frozen multi-session A/B.
+17. **Speaker-Resolved Transcript Terminal Gate v1** requires the North Star across capture, local
     preservation, words, order, roles, anonymous speakers, explicit unknown and exact fallback.
 
-After engine qualification, test word ownership against both tracks (including true repeats,
-interruptions and negations) and bounded computation during recording. Measure time to first
+Separately test bounded computation during recording. Measure time to first
 attributed text separately from later checks and queueing. Never substitute a live draft for batch.
 Combine these results in a single conversation timeline only after independent regression checks.
 Count review decisions separately from unique listening time and mark unavailable evidence.

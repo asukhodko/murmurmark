@@ -318,7 +318,9 @@ When reopening a [verified historical publication](docs/project/2026-12-22-durab
 `transcript` warns on stderr. Use `outcome` for current restrictions. Reviewed names remain explicit;
 speaker-aware memory and notes are optional derivatives outside the critical product route.
 
-The [current goal](docs/project/current-goal.md) is **Modern Remote Diarization v1**: freeze independent references before comparing local models with Coverage v3.
+The [current goal](docs/project/current-goal.md) is **Boundary-Centered ASR Recovery v1**: check for missing words at window boundaries on both tracks.
+The [recovery protocol](docs/project/2026-12-24-boundary-centered-asr-recovery.md) keeps the experiment separate from normal meetings.
+Next: Acoustic Me Ownership v1, Modern Remote Diarization v1, Local ASR Engine Comparison v1 and Engineering Vocabulary & Context v1.
 [Bounded Evidence Compute](docs/research/2026-12-21-bounded-evidence-compute-v1.md) reduced work on fixed clips only. Production keeps its ASR producer and [median delay before FIR](docs/research/2026-12-21-adaptive-reference-alignment-v1.md).
 Use `murmurmark transcript "$SESSION" --historical --cat` to inspect a [provisional receipt](docs/project/2026-12-21-publication-storage.md) explicitly. [Reading history](docs/contracts/transcript-publication-read-view.md) does not authorize export.
 The [selected-view repair](docs/project/2026-10-06-selected-read-view-repair.md) also adds primary/current/shadow ASR activity observations, not exact decode timings.
