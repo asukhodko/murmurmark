@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
+import soundfile as sf
 
 import acoustic_me_corpus as corpus
 import acoustic_me_evaluation as evaluation
@@ -19,6 +20,7 @@ from asr_chunk_reconciliation import Row
 from authoritative_asr_cache import content_sha256
 
 runner = runpy.run_path(str(Path(__file__).with_name("audit-acoustic-me-ownership.py")))
+reader = runpy.run_path(str(Path(__file__).with_name("read-acoustic-me-ownership.py")))
 TEXT = "проверили новую сборку"
 
 
@@ -212,6 +214,57 @@ class Ownership(unittest.TestCase):
                 with patch.dict(env, measure=lambda s, k, r: ({}, 0.1)):
                     with self.assertRaisesRegex(ValueError, "nondeterministic"):
                         call("replay")
+
+    def test_archived_evidence_needs_anchor_not_audio(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            out = corpus.private(root)
+            corpus.store(out / "inputs.json", {"cases": {"L01": {}}, "baseline": {}})
+            corpus.store(out / "seal.json", {"profile": corpus.PROFILE, "baseline": {},
+                                             "inputs": corpus.sha(out / "inputs.json")})
+            seal = corpus.sha(out / "seal.json")
+            record = {"case": "L01", "seal": seal, "sha256": content_sha256({"phases": {}}),
+                      "elapsed_sec": 1.0, "result": {"phases": {}}}
+            path = out / "cases/L01.json"
+            corpus.store(path, record)
+            summary = runner["aggregate"]({"L01": record}, seal)
+            corpus.store(out / "summary.json", summary)
+            digest = corpus.sha(out / "summary.json")
+            self.assertEqual(reader["archive"](root, digest)[0], summary)
+            with self.assertRaisesRegex(ValueError, "digest_mismatch"):
+                reader["archive"](root, "untrusted")
+            # Even an internally consistent replacement result is not the reviewed checkpoint.
+            path.unlink()
+            corpus.store(path, dict(record, result={}, sha256=content_sha256({})))
+            with self.assertRaisesRegex(ValueError, "summary_mismatch"):
+                reader["archive"](root, digest)
+
+    def test_blind_play_checks_both_sources_and_cleans_up(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            session = {"name": "meeting", "files": {}}
+            slot = {"start_ms": 200, "end_ms": 1200}
+            for name in corpus.RAW:
+                path = root / session["name"] / name
+                path.parent.mkdir(parents=True)
+                sf.write(path, np.zeros(3 * 8000, dtype="f"), 8000, format="CAF")
+                session["files"][name] = corpus.sha(path)
+            played = []
+
+            def inspect(cmd, **kwargs):
+                clip = Path(cmd[1])
+                self.assertEqual(cmd[0], "afplay")
+                self.assertEqual(sf.info(clip).frames, 17600)
+                played.append(clip)
+
+            with patch("subprocess.run", side_effect=inspect):
+                reader["play"](root, session, slot)
+                self.assertEqual([p.stem for p in played], ["mic", "remote"])
+                self.assertFalse(any(p.exists() for p in played))
+                session["files"][corpus.RAW[-1]] = "modified"
+                with self.assertRaisesRegex(ValueError, "raw_changed"):
+                    reader["play"](root, session, slot)
+                self.assertEqual(len(played), 2)
 
 
 if __name__ == "__main__":
