@@ -258,5 +258,72 @@ class Decode(unittest.TestCase):
             corpus.local(self.root, "../x")
 
 
+class BlindListening(unittest.TestCase):
+    def setUp(self):
+        import types
+        self.reader = runpy.run_path(str(Path(__file__).with_name("review-boundary-asr.py")), run_name="blind_tests")
+        self.module = types.SimpleNamespace(**self.reader)
+
+    def test_bad_commands_and_layout(self):
+        self.assertIsNone(self.module.parse("/oops"))
+        self.assertIsNone(self.module.parse("\x1b[A"))
+        self.assertEqual(self.module.parse("/к"), ("repeat", None))
+        self.assertEqual(self.module.parse("/и"), ("both", None))
+        self.assertEqual(self.module.parse("обычный текст"), ("text", "обычный текст"))
+
+    def test_history_and_progress(self):
+        fake = self.module
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp).resolve()
+            case = {"D": {"name": "fixture"}}
+            items = [{"id": str(i), "track": "mic", "case": "D", "boundary_ms": i * 60000} for i in [1, 2]]
+            answer_file = directory / "blind-responses.json"
+            state = {"answers": {}}
+            with patch.dict(fake.listen.__globals__, {"load": lambda d: (case, items, answer_file, state),
+                                                      "clip": lambda *a: None}), \
+                    patch("shutil.which", return_value="afplay"), patch("sys.stdin.isatty", return_value=True), \
+                    patch("subprocess.run") as run, patch("readline.add_history") as remember, \
+                    patch("readline.set_auto_history"), \
+                    patch("builtins.input", side_effect=["/oops", "/к", "/b", TEXT, "/q"]):
+                fake.listen(directory, directory, 2)
+            self.assertEqual([x.args[0] for x in remember.call_args_list], ["/r", "/b"])
+            self.assertEqual(run.call_count, 5)
+            self.assertEqual(corpus.read(answer_file)["answers"], {"1": {"outcome": "text", "text": TEXT}})
+
+    def test_only_unique_control_slots_on_the_original_track(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            case = {"name": "fixture"}
+            cache.atomic_write_json(base / "inputs.json", {"cases": {"D": case, "H01": case}})
+            cache.atomic_write_json(base / "seal.json", {"inputs": corpus.sha(base / "inputs.json"), "policy": "v1"})
+            summary = base / "control/summary.json"
+            item = {"id": cache.content_sha256(["v1", "H01", "mic", 60000])[:20],
+                    "case": "H01", "track": "mic", "boundary_ms": 60000}
+
+            def read_slots(slots):
+                cache.atomic_write_json(summary, {"version": corpus.sha(base / "seal.json"), "review": slots})
+                cache.atomic_write_json(base / "control/measurement.json", {"summary_sha256": corpus.sha(summary)})
+                return self.module.load(base)[1]
+
+            self.assertEqual(read_slots([item]), [item])
+            for slots in ([item, item], [dict(item, track="remote")], [dict(item, case="D")],
+                          [dict(item, track="../bad")], [dict(item, boundary_ms=0)]):
+                with self.subTest(slots=slots), self.assertRaisesRegex(ValueError, "invalid_control"):
+                    read_slots(slots)
+
+    def test_stale_results_do_not_reuse_grades(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            cache.atomic_write_json(base / "inputs.json", {"cases": {}})
+            cache.atomic_write_json(base / "seal.json", {"inputs": corpus.sha(base / "inputs.json")})
+            summary = base / "control/summary.json"
+            cache.atomic_write_json(summary, {"version": corpus.sha(base / "seal.json"), "review": []})
+            cache.atomic_write_json(base / "control/measurement.json", {"summary_sha256": corpus.sha(summary)})
+            self.assertFalse(self.module.load(base)[1])
+            cache.atomic_write_json(base / "blind-responses.json", {"summary_sha256": "stale", "answers": {}})
+            with self.assertRaisesRegex(ValueError, "unmatched_responses"):
+                self.module.load(base)
+
+
 if __name__ == "__main__":
     unittest.main()
