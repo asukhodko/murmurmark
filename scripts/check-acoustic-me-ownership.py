@@ -122,6 +122,22 @@ class Ownership(unittest.TestCase):
         other, = testee.audit(inputs(6800, False), self.signal)
         self.assertEqual(other["reason"], "competing_digital_words")
 
+    def test_short_reply_is_not_deleted_even_with_a_digital_match(self):
+        chain = inputs(500, True)
+        chain["candidates"][0].text_raw = "Ага"
+        for layer in ("turns", "published", "clean"):
+            for row in chain[layer]:
+                row["text"] = "Ага"
+        for track in ("mic", "remote"):
+            for row in chain["tracks"][track][0].values():
+                row.data["text"] = " Ага"
+                row.data["tokens"] = [{"text": " Ага", "offsets": row.data["offsets"]}]
+        event, = testee.audit(chain, self.signal)
+        self.assertEqual(event["signal"], "echo")
+        self.assertTrue(testee.retained_copy(event))
+        self.assertEqual(event["reason"], "short_or_protected")
+        self.assertEqual(testee.project(chain, [event])["changes"], [])
+
     def test_protect_review_provenance_and_unmeasured_intervals(self):
         original, = testee.audit(inputs(500, True), self.signal)
         for changes in ({"review": True}, {"calibrated": False}, {"role_drift": True},
@@ -194,6 +210,39 @@ class Ownership(unittest.TestCase):
             (root / "alias").symlink_to(root)
             with self.assertRaisesRegex(ValueError, "unsafe"):
                 corpus.store(root / "alias/other.json", {})
+
+    def test_word_gain_does_not_hide_insufficient_time_gain(self):
+        # Six artificial, already disjoint inputs to the scoring layer, not a corpus claim.
+        echo, = testee.audit(inputs(500, True), self.signal)
+        reply, = testee.audit(inputs(6800, False, copy=False), self.signal)
+        missed = dict(reply, id="unresolved", action=testee.UNCHANGED, interval_ms=[8000, 11500])
+        events = [echo, reply, missed]
+        controls, answers = {}, {}
+        for i in range(6):
+            key = f"H{i + 1:02}"
+            controls[key] = {"result": {"events": events, "sample": testee.sample(key, events)}}
+            for event in events:
+                answers[testee.slot_id(key, event)] = {
+                    "owner": "echo" if event is echo else "me",
+                    "words": [{"text": w["surface"], "ms": w["ms"]} for w in event["words"]],
+                }
+            last = answers[testee.slot_id(key, missed)]["words"]
+            for word, start in zip(last, (8000, 9000, 10000)):
+                word["ms"] = [start, start + 1000]
+        outcome = evaluation.qualify(controls, answers)
+        self.assertEqual(outcome["direct"]["fixed"], 12)
+        self.assertIn("lost_me_ms_gain_unproven", outcome["blockers"])
+        self.assertNotIn("lost_me_words_gain_unproven", outcome["blockers"])
+        self.assertFalse(outcome["promotion_allowed"])
+        for key in controls:
+            # 900 / (900 + 2700) reaches 25% exactly. Production still needs independent gates.
+            answers[testee.slot_id(key, missed)]["words"][-1]["ms"][1] = 10700
+        outcome = evaluation.qualify(controls, answers)
+        self.assertEqual(outcome["blockers"], ["production_parity_cold_and_rollback_unverified"])
+        self.assertEqual(outcome["decision"], "DO_NOT_PROMOTE")
+        self.assertFalse(outcome["promotion_allowed"])
+        answers[testee.slot_id("H01", reply)] = {"owner": "mixed"}
+        self.assertEqual(evaluation.qualify(controls, answers)["decision"], "REFERENCE_INSUFFICIENT")
 
     def test_resume_only_missing_and_compare_replay(self):
         with tempfile.TemporaryDirectory() as tmp:
