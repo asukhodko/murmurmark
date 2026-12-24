@@ -331,15 +331,11 @@ murmurmark corpus terminal-gate-v1 replay
 
 The [lexical audit](docs/research/2026-12-22-lexical-seed-lineage-v1.md) traced 24 intervals. [Assisted review](docs/runbooks/human-reviewed-lexical-seed-v1.md) cannot replace blind answers (8/28).
 [Overlap replay](docs/research/2026-12-22-overlap-aware-asr-chunk-reconciliation-v1.md) left all 592 control seams unchanged. Production keeps `prompt_file: null`; Session-Scoped Lexical Context still requires direct truth and multi-session no-regression gates.
-Current critical path:
-```text
-Acoustic Me Ownership v1
-  -> Modern Remote Diarization v1
-  -> Local ASR Engine Comparison v1
-  -> Engineering Vocabulary & Context v1
-  -> session-scoped lexical context (also requires independent human lexical truth)
-  -> speaker-resolved terminal gate
-```
+
+Current critical path: Acoustic Me Ownership v1 -> Modern Remote Diarization v1 ->
+Local ASR Engine Comparison v1 -> Engineering Vocabulary & Context v1.
+Session-scoped lexical context and the speaker-resolved terminal gate remain blocked on independent evidence.
+
 Measured history and remaining bounds: [roadmap](docs/roadmap/murmurmark-cli-roadmap.md), [OpsKarta](docs/roadmap/murmurmark-cli-roadmap.plan.yaml).
 ## Scope And Limitations
 - Ordinary auto-selected transcripts use `Me` and the best current session-local remote speaker
