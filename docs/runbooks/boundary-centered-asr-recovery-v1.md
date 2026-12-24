@@ -43,6 +43,47 @@ MURMURMARK_RESOURCE_PROFILE=opportunistic MURMURMARK_MAX_COMPUTE_THREADS=3 \
 к результатам в `control/measurement.json`. Повтор не является холодным запуском.
 `control/H*.md` содержит речь и не предназначен для Git или для слепого ревью.
 
+## Если исходное аудио уже удалено
+
+Штатная очистка может удалить входы незакреплённых встреч. Этот опыт не
+закрепляет сессии и не создаёт вторую копию звука. Пока сохранён приватный
+каталог `control`, можно проверить **только основание отказа** по результатам
+этого запуска, без модели, кэша и исходных записей:
+
+```bash
+python3 -I -B - <<'PY'
+from hashlib import sha256
+import json
+from pathlib import Path
+
+root = Path("sessions/_reports/boundary-centered-asr-recovery-v1/private/control")
+
+def checked(name, digest):
+    data = (root / name).read_bytes()
+    if sha256(data).hexdigest() != digest:
+        raise SystemExit(f"Несовпадение SHA-256: {name}")
+    return json.loads(data)
+
+report = checked("summary.json", "6e03edc8105d115d630ac0cc6d59afcfda33961d2599d2e853334f9030fc9ae8")
+counts = []
+joins = 0
+for label, digest in report["cases"].items():
+    case = checked(label + ".json", digest)
+    joins += sum(len(group) for group in case["events"].values())
+    counts.append(sum(row["id"].startswith("recovery_")
+                      for group in case["shadow"].values() for row in group))
+affected = sum(n > 0 for n in counts)
+print(len(counts), joins, sum(counts), affected)
+if len(counts) < 6 or joins < 300 or (sum(counts) >= 10 and affected >= 3):
+    raise SystemExit("Недостаточно оснований для отказа по числу вставок")
+print("DO_NOT_PROMOTE")
+PY
+```
+
+Ожидается `6 462 1 1`: встречи, стыки, вставки и встречи со вставками.
+Это верхняя граница эффекта. Такая проверка не заменяет повтор с аудио,
+прослушивание, измерение стоимости или оценку правильности слов.
+
 ## Прямые ответы
 
 Для этого решения они необязательны. При отдельном исследовании попроси
