@@ -527,8 +527,10 @@ is selected only while every source/output hash and the qualified algorithm hash
 
 ## Current Executable Goal
 
-**[Boundary-Centered ASR Recovery v1](current-goal.md)** tests a selective decode at ASR joins.
-[Protocol](2026-12-24-boundary-centered-asr-recovery.md): compare both tracks, protect short answers and never infer ownership from text. [Archive recovery](2026-12-22-durable-attributed-transcript.md)
+**[Acoustic Me Ownership v1](current-goal.md)** traces accepted and rejected local speech
+through the role decision to the published transcript. Check both tracks, including real interruptions.
+[Boundary recovery](../research/2026-12-24-boundary-centered-asr-recovery-v1.md) did not qualify.
+[Archive recovery](2026-12-22-durable-attributed-transcript.md)
 restored all 73 missing publications, but does not measure whether the assignments were correct.
 
 The [archive compatibility check](2026-12-21-archive-compatibility.md) verified 19 unchanged
@@ -569,8 +571,8 @@ Local mic multi-speaker остаётся условной веткой и отк
    `DO_NOT_PROMOTE`. Neither end-to-end speedup nor reader-visible duplicate removal was established.
 9. **Durable Attributed Transcript & Archive Recovery v1** is complete. Verified historical publications
    are readable without authorizing stale evidence for processing or export.
-10. **Boundary-Centered ASR Recovery v1** is current. Localize lost words before speaker assignment.
-11. **Acoustic Me Ownership v1** separates echo from real short replies and simultaneous speech.
+10. **Boundary-Centered ASR Recovery v1** closed with `DO_NOT_PROMOTE`: one proposed insertion on six controls.
+11. **Acoustic Me Ownership v1** is current. Separate echo from real short replies and simultaneous speech.
 12. **Modern Remote Diarization v1**. Start with **Transcript Quality Benchmark v1**: hold out entire
     meetings, separate direct human evidence from diagnostics and include unflagged speech.
     Compare overlap, cluster purity, minority recall and false assignments at fixed words and timing.

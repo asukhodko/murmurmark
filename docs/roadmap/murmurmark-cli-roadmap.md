@@ -6,7 +6,7 @@ Updated: 2026-12-24
 YAML владеет статусами и зависимостями. `docs/project/current-goal.md` раскрывает единственную
 исполняемую цель. Завершённые эксперименты остаются в `docs/research/`, `docs/testing/` и
 `docs/history/`, но не определяют текущий приоритет.
-Приоритет: [восстановление пропусков на стыках ASR](../project/current-goal.md).
+Приоритет: [проверка принадлежности локальной речи по двум дорожкам](../project/current-goal.md).
 ## Правила Планирования
 - В работе находится ровно одна цель со статусом `current`.
 - Основной путь заканчивается надёжной speaker-resolved транскрибацией, а не производными заметками.
@@ -88,9 +88,9 @@ Echo / Target-Me → транскрибация → проверка → атр�
 | Bounded Evidence Compute v1 | `done` | DO_NOT_PROMOTE: замеры фрагментов не доказывают ускорение встречи |
 | Overlap-Aware ASR Chunk Reconciliation v1 | `done` | [DO_NOT_PROMOTE](../research/2026-12-22-overlap-aware-asr-chunk-reconciliation-v1.md): ни одной правки на 592 контрольных стыках |
 | Durable Attributed Transcript & Archive Recovery v1 | `done` | Восстановлено чтение 73 публикаций, 62 контроля сохранены |
-| Boundary-Centered ASR Recovery v1 | `current` | [Сопоставить обе дорожки и короткое окно на границе](../project/2026-12-24-boundary-centered-asr-recovery.md) |
-| Acoustic Me Ownership v1 | `next` | Отличать локальную речь от эха, не теряя перебивания |
-| Modern Remote Diarization v1 | `later` | Заморозить эталон и сравнить голоса на одинаковом тексте |
+| Boundary-Centered ASR Recovery v1 | `done` | [DO_NOT_PROMOTE](../research/2026-12-24-boundary-centered-asr-recovery-v1.md): одна предложенная вставка на 462 стыках |
+| Acoustic Me Ownership v1 | `current` | Отличать локальную речь от эха, не теряя перебивания |
+| Modern Remote Diarization v1 | `next` | Заморозить эталон и сравнить голоса на одинаковом тексте |
 | Local ASR Engine Comparison v1 | `later` | Сопоставить точность и стоимость на одинаковом входе |
 | Engineering Vocabulary & Context v1 | `later` | Оценить термины и названия на фиксированном ASR |
 | Human-reviewed lexical seed v1 | `blocked` | Диагностика 24/24, слепых ответов 8/28, требуется ещё 20 |
@@ -101,7 +101,7 @@ Echo / Target-Me → транскрибация → проверка → атр�
 
 ```mermaid
 flowchart TD
-    P["Чтение архива восстановлено"] --> B["Восстановление речи на стыках ASR"]
+    P["Чтение архива восстановлено"] --> B["Стыки ASR: сохранена базовая сборка"]
     B --> W["Проверка Me по двум дорожкам"] --> V["Сравнение диаризации"]
     V --> A["Сравнение локальных ASR"] --> E["Инженерная терминология"]
     L["Отдельно: ручная разметка слов"] -.->|оценка точности| A
@@ -256,12 +256,11 @@ frozen eligibility, области решения, provenance, bounded cancellat
 
 ### 42. Durable Attributed Transcript & Archive Recovery v1: `done`
 [Результат](../project/2026-12-22-durable-attributed-transcript.md): номера снова видны у 128 из 135 встреч. Историческая публикация не разрешает экспорт.
-### 43. Boundary-Centered ASR Recovery v1: `current`
-Сравнить отброшенные слова с коротким распознаванием на стыке и звуком второй дорожки.
-Защитить отрицания, повторы и ответы; не менять production без независимого подтверждения.
-### 44. Acoustic Me Ownership v1: `next`
+### 43. Boundary-Centered ASR Recovery v1: `done`
+[DO_NOT_PROMOTE](../research/2026-12-24-boundary-centered-asr-recovery-v1.md): одна вставка в одной встрече вместо десяти минимум в трёх. Доплата 1,66%. Оставить `hard_window_center_v1`.
+### 44. Acoustic Me Ownership v1: `current`
 Проверить авторство локальных реплик на фиксированной сборке. Измерить ложные Me и потери собственной речи.
-### 45. Modern Remote Diarization v1: `later`
+### 45. Modern Remote Diarization v1: `next`
 Сначала эталон, затем сравнение с Coverage v3 при тех же словах. DER/JER только при сплошной разметке; отдельно редкие голоса, смешение и ложные назначения.
 ### 46. Local ASR Engine Comparison v1: `later`
 Сравнить whisper.cpp с локальными альтернативами для русского языка. Измерять WER/CER,
@@ -272,8 +271,7 @@ frozen eligibility, области решения, provenance, bounded cancellat
 Проверить ошибки инженерных терминов на фиксированном движке. Отдельно оценить ущерб обычной речи.
 ### 48. Human-Reviewed Lexical Seed v1: `blocked`
 [Аудит от ASR до публикации](../research/2026-12-22-lexical-seed-lineage-v1.md) завершён
-с диагностическим `EVIDENCE_BOUND`. После проверки стыков отдельно исследовать
-пропуски на обеих дорожках. Для прямого эталона `REVIEW_REQUIRED`: 8/28, ещё
+с диагностическим `EVIDENCE_BOUND`. Для прямого эталона `REVIEW_REQUIRED`: 8/28, ещё
 20 черновиков и ответы с подсказками не заменяют слепую разметку.
 ### 49. Session-Scoped Lexical Context v1: `blocked`
 Короткий контекст конкретной встречи требует прямого эталона и проверки на нескольких сессиях.

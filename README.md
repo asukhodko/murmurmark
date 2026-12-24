@@ -318,9 +318,8 @@ When reopening a [verified historical publication](docs/project/2026-12-22-durab
 `transcript` warns on stderr. Use `outcome` for current restrictions. Reviewed names remain explicit;
 speaker-aware memory and notes are optional derivatives outside the critical product route.
 
-The [current goal](docs/project/current-goal.md) is **Boundary-Centered ASR Recovery v1**: check for missing words at window boundaries on both tracks.
-The [recovery protocol](docs/project/2026-12-24-boundary-centered-asr-recovery.md) keeps the experiment separate from normal meetings.
-Next: Acoustic Me Ownership v1, Modern Remote Diarization v1, Local ASR Engine Comparison v1 and Engineering Vocabulary & Context v1.
+The [current goal](docs/project/current-goal.md) is **Acoustic Me Ownership v1**: distinguish local speech from echo without losing interruptions.
+[Boundary-Centered ASR Recovery v1](docs/research/2026-12-24-boundary-centered-asr-recovery-v1.md) proposed one insertion across 462 control joins. It is not enabled for meetings.
 [Bounded Evidence Compute](docs/research/2026-12-21-bounded-evidence-compute-v1.md) reduced work on fixed clips only. Production keeps its ASR producer and [median delay before FIR](docs/research/2026-12-21-adaptive-reference-alignment-v1.md).
 Use `murmurmark transcript "$SESSION" --historical --cat` to inspect a [provisional receipt](docs/project/2026-12-21-publication-storage.md) explicitly. [Reading history](docs/contracts/transcript-publication-read-view.md) does not authorize export.
 The [selected-view repair](docs/project/2026-10-06-selected-read-view-repair.md) also adds primary/current/shadow ASR activity observations, not exact decode timings.
@@ -334,9 +333,10 @@ The [lexical audit](docs/research/2026-12-22-lexical-seed-lineage-v1.md) traced 
 [Overlap replay](docs/research/2026-12-22-overlap-aware-asr-chunk-reconciliation-v1.md) left all 592 control seams unchanged. Production keeps `prompt_file: null`; Session-Scoped Lexical Context still requires direct truth and multi-session no-regression gates.
 Current critical path:
 ```text
-adaptive reference alignment before ASR
-  -> qualified bounded evidence compute
-  -> local diarization and ASR comparisons
+Acoustic Me Ownership v1
+  -> Modern Remote Diarization v1
+  -> Local ASR Engine Comparison v1
+  -> Engineering Vocabulary & Context v1
   -> session-scoped lexical context (also requires independent human lexical truth)
   -> speaker-resolved terminal gate
 ```

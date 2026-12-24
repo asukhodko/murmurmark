@@ -40,8 +40,8 @@ nodes:
       сохранить слова/порядок/роли и разделить remote-участников по голосу внутри сессии, оставляя
       слабые места явным unknown. Notes, summaries, retrieval и work proposals являются optional
       derivatives. Проверенные публикации доступны и после обновления и очистки.
-      Сначала вернуть пропуски на стыках и проверить Me. Затем голоса, ASR и лексика. В работе может быть
-      только одна исполнимая цель.
+      Проверка стыков не дала достаточного числа исправлений. Теперь проверяем принадлежность
+      речи Me, затем диаризацию remote, движки ASR и лексику. В работе только одна исполнимая цель.
       Подробная история экспериментов сохранена в
       docs/history/murmurmark-cli-roadmap-through-2026-07-19.plan.yaml.
 
@@ -954,31 +954,32 @@ nodes:
     kind: task
     parent: murmurmark-cli
     deps: [product-durable-attributed-transcript-v1, quality-bounded-evidence-compute-v1]
-    status: current
+    status: done
     effort: 8
     notes: |
-      Восстановление минимальных пропусков после сравнения принятых и отвергнутых строк,
-      двух дорожек и короткого окна на стыке. Протокол: docs/project/2026-12-24-boundary-centered-asr-recovery.md.
-      Допуск: 10 подтверждённых пропусков в трёх встречах, не менее половины,
-      без регрессий и не более 5% дополнительного времени. Нужен прямой эталон.
+      DO_NOT_PROMOTE. На разработке найдены пять известных пропусков, предложена одна вставка.
+      На шести других встречах (462 стыка) одна вставка в одной встрече при пороге 10 в трёх.
+      Доплата 1,66% к сохранённому времени обработки. Независимая точность не измерена.
+      Штатная сборка hard_window_center_v1 сохранена. Итог: docs/research/2026-12-24-boundary-centered-asr-recovery-v1.md.
 
   quality-acoustic-me-ownership-v1:
     title: "Acoustic Me Ownership v1"
     kind: task
     parent: murmurmark-cli
     deps: [quality-boundary-centered-asr-recovery-v1, quality-adaptive-reference-alignment-v1]
-    status: next
+    status: current
     effort: 8
     notes: |
-      Проверить принадлежность слов Me по обеим дорожкам на фиксированной сборке.
-      Защитить короткие ответы, перебивания и двойную речь. Не переносить слова по сходству текста.
+      На фиксированной сборке проследить слова от первичного ASR до решения о роли и выбранного текста.
+      Выделить случаи, когда эхо оставлено как Me, а реальная локальная речь отброшена как эхо.
+      Защитить короткие ответы и перебивания. Оценивать по независимым встречам, не по похожести текста.
 
   quality-modern-remote-diarization-v1:
     title: "Modern Remote Diarization v1"
     kind: task
     parent: murmurmark-cli
     deps: [quality-acoustic-me-ownership-v1, quality-remote-speaker-coverage-v3]
-    status: later
+    status: next
     effort: 8
     notes: |
       Сначала Transcript Quality Benchmark v1: заморозить контроль по встречам и уровни эталона.
@@ -1079,17 +1080,17 @@ views:
         title: "Готовая основа"
         nodes: [corpus-regression, quality-transcript-perfection-corpus-v1, quality-residual-transcript-integrity-hardening-v1, quality-remote-speaker-boundary-minority-segmentation-v1, quality-post-segmentation-transcript-rebaseline-v1, quality-capture-continuity-loss-closure-v1, quality-remote-unknown-evidence-recovery-v1, product-speaker-resolved-transcript-terminal-gate-instrument-v1, quality-speaker-bounded-chronology-arbitration-v1, product-one-command-meeting-lifecycle-v1, product-publication-storage-reliability-v1, product-durable-attributed-transcript-v1]
       current:
-        title: "Пропуски на стыках ASR"
-        nodes: [quality-boundary-centered-asr-recovery-v1]
-      next:
         title: "Принадлежность слов Me"
         nodes: [quality-acoustic-me-ownership-v1]
+      next:
+        title: "Разделение голосов remote"
+        nodes: [quality-modern-remote-diarization-v1]
       later:
-        title: "Голоса, движки ASR и инженерная лексика"
-        nodes: [quality-modern-remote-diarization-v1, quality-asr-engine-comparison-v1, quality-engineering-vocabulary-v1]
+        title: "Движки ASR и инженерная лексика"
+        nodes: [quality-asr-engine-comparison-v1, quality-engineering-vocabulary-v1]
       compute-result:
         title: "Кэш и стыки окон ASR: DO_NOT_PROMOTE"
-        nodes: [quality-bounded-evidence-compute-v1]
+        nodes: [quality-bounded-evidence-compute-v1, quality-boundary-centered-asr-recovery-v1]
       blocked:
         title: "Зависит от direct truth"
         nodes: [quality-human-reviewed-lexical-seed-v1, quality-session-scoped-lexical-context-v1, product-speaker-resolved-transcript-terminal-gate-v1]
@@ -1216,12 +1217,15 @@ views:
       publication:
         title: "Сохранность публикации"
         nodes: [product-durable-attributed-transcript-v1]
-      current:
-        title: "Пропуски на стыках ASR"
+      asr-boundary-result:
+        title: "Проверка стыков ASR: DO_NOT_PROMOTE"
         nodes: [quality-boundary-centered-asr-recovery-v1]
+      current:
+        title: "Принадлежность слов Me"
+        nodes: [quality-acoustic-me-ownership-v1]
       planned:
-        title: "Роли, голоса, движки и лексика"
-        nodes: [quality-acoustic-me-ownership-v1, quality-modern-remote-diarization-v1, quality-asr-engine-comparison-v1, quality-engineering-vocabulary-v1]
+        title: "Голоса, движки и лексика"
+        nodes: [quality-modern-remote-diarization-v1, quality-asr-engine-comparison-v1, quality-engineering-vocabulary-v1]
       unknown:
         title: "Доказанный attribution bound"
         nodes: [quality-capture-continuity-loss-closure-v1, quality-remote-unknown-evidence-recovery-v1]
@@ -1318,8 +1322,8 @@ x:
   exec:
     program:
       nearest_goal: >-
-        Boundary-Centered ASR Recovery v1: восстановить речь на стыках окон ASR без двойных вставок, эха и смены автора. Проверить обе дорожки, независимый контроль и стоимость до допуска в основной конвейер.
-      success_by_next_sync: "Заморозить контроль и сверить пять пропусков на двух дорожках."
+        Acoustic Me Ownership v1: по двум дорожкам отличать речь у микрофона от эха собеседника. Проверять и ложные Me, и потерю настоящих ответов при одновременной речи.
+      success_by_next_sync: "Заморозить примеры эха, реальных коротких ответов и перебиваний, а также отдельный контроль."
     defaults:
       status_progress:
         done: 1.0
@@ -1340,13 +1344,13 @@ x:
           sync_note: "Запись и обработка одной командой. Восстановлены все 73 публикации, попадание в архив не разрешает экспорт."
           next_sync_goal: "Сохранять baseline и frozen corpus неизменными."
       current-quality:
-        title: "Boundary-Centered ASR Recovery v1"
-        scope_nodes: [quality-boundary-centered-asr-recovery-v1]
+        title: "Acoustic Me Ownership v1"
+        scope_nodes: [quality-acoustic-me-ownership-v1]
         kind: main
         mgmt:
           health: yellow
-          sync_note: "Сборка по центру может потерять распознанные слова. Кандидат изолирован."
-          next_sync_goal: "Проверить пропуски, эхо и бюджет с независимым эталоном."
+          sync_note: "После проверки стыков остаются ошибки в обе стороны: ложные Me и потеря речи на этапе выбора роли."
+          next_sync_goal: "Сопоставить две дорожки с решениями о роли и опубликованными словами."
       dependent-path:
         title: "Сходимость транскрибации"
         scope_nodes:
@@ -1401,7 +1405,7 @@ x:
         mgmt:
           health: yellow
           sync_note: "Terminal instrument отделяет независимые blockers; word-level localization сократил chronology-ось до 37.14s без transcript mutation."
-          next_sync_goal: "После стыков: Me, голоса, локальные ASR и лексика. Для lexical seed остаются 20 ответов."
+          next_sync_goal: "После проверки Me сравнить диаризацию, затем локальные ASR и лексику. Для lexical seed остаются 20 ответов."
     edges:
       - from: working-now
         to: current-quality
