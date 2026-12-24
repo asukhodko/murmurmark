@@ -119,6 +119,7 @@ git ls-files -co --exclude-standard -z -- '*.swift' | xargs -0 swiftlint lint --
 "$python_bin" scripts/check-bounded-evidence-compute.py
 "$python_bin" scripts/check-asr-chunk-reconciliation.py
 "$python_bin" scripts/check-boundary-asr-recovery.py
+"$python_bin" scripts/check-acoustic-me-ownership.py
 "$python_bin" scripts/check-transcript-overlaps.py
 "$python_bin" scripts/check-resource-policy.py
 "$python_bin" scripts/check-processing-lease.py
