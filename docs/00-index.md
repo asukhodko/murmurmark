@@ -1,6 +1,8 @@
 # Documentation Index
 
-Current goal: [Acoustic Me Ownership v1](project/current-goal.md). Next: Modern Remote Diarization v1, then local ASR and terminology.
+Current goal: [Modern Remote Diarization v1](project/current-goal.md). Next: local ASR, then engineering terminology.
+Acoustic Me Ownership v1: [evidence limit](research/2026-12-24-acoustic-me-ownership-v1.md),
+[protocol](project/2026-12-24-acoustic-me-ownership.md), [contract](contracts/acoustic-me-ownership-v1.md), [replay](runbooks/acoustic-me-ownership-v1.md).
 [Archive recovery results](project/2026-12-22-durable-attributed-transcript.md).
 Boundary-Centered ASR Recovery v1: [negative result](research/2026-12-24-boundary-centered-asr-recovery-v1.md),
 [protocol](project/2026-12-24-boundary-centered-asr-recovery.md), [contract](contracts/boundary-centered-asr-recovery-v1.md), [replay](runbooks/boundary-centered-asr-recovery-v1.md).

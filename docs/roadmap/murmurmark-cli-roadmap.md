@@ -6,7 +6,7 @@ Updated: 2026-12-24
 YAML владеет статусами и зависимостями. `docs/project/current-goal.md` раскрывает единственную
 исполняемую цель. Завершённые эксперименты остаются в `docs/research/`, `docs/testing/` и
 `docs/history/`, но не определяют текущий приоритет.
-Приоритет: [проверка принадлежности локальной речи по двум дорожкам](../project/current-goal.md).
+Приоритет: [сравнение диаризации remote на одинаковом тексте](../project/current-goal.md).
 ## Правила Планирования
 - В работе находится ровно одна цель со статусом `current`.
 - Основной путь заканчивается надёжной speaker-resolved транскрибацией, а не производными заметками.
@@ -89,9 +89,9 @@ Echo / Target-Me → транскрибация → проверка → атр�
 | Overlap-Aware ASR Chunk Reconciliation v1 | `done` | [DO_NOT_PROMOTE](../research/2026-12-22-overlap-aware-asr-chunk-reconciliation-v1.md): ни одной правки на 592 контрольных стыках |
 | Durable Attributed Transcript & Archive Recovery v1 | `done` | Восстановлено чтение 73 публикаций, 62 контроля сохранены |
 | Boundary-Centered ASR Recovery v1 | `done` | [DO_NOT_PROMOTE](../research/2026-12-24-boundary-centered-asr-recovery-v1.md): одна предложенная вставка на 462 стыках |
-| Acoustic Me Ownership v1 | `current` | Отличать локальную речь от эха, не теряя перебивания |
-| Modern Remote Diarization v1 | `next` | Заморозить эталон и сравнить голоса на одинаковом тексте |
-| Local ASR Engine Comparison v1 | `later` | Сопоставить точность и стоимость на одинаковом входе |
+| Acoustic Me Ownership v1 | `done` | `REFERENCE_INSUFFICIENT`: один новый контроль из шести, без изменения ролей |
+| Modern Remote Diarization v1 | `current` | Заморозить эталон и сравнить голоса на одинаковом тексте |
+| Local ASR Engine Comparison v1 | `next` | Сопоставить точность и стоимость на одинаковом входе |
 | Engineering Vocabulary & Context v1 | `later` | Оценить термины и названия на фиксированном ASR |
 | Human-reviewed lexical seed v1 | `blocked` | Диагностика 24/24, слепых ответов 8/28, требуется ещё 20 |
 | Session-scoped lexical context v1 | `blocked` | Compact per-meeting context waits for direct lexical truth |
@@ -258,11 +258,11 @@ frozen eligibility, области решения, provenance, bounded cancellat
 [Результат](../project/2026-12-22-durable-attributed-transcript.md): номера снова видны у 128 из 135 встреч. Историческая публикация не разрешает экспорт.
 ### 43. Boundary-Centered ASR Recovery v1: `done`
 [DO_NOT_PROMOTE](../research/2026-12-24-boundary-centered-asr-recovery-v1.md): одна вставка в одной встрече вместо десяти минимум в трёх. Доплата 1,66%. Оставить `hard_window_center_v1`.
-### 44. Acoustic Me Ownership v1: `current`
-Проверить авторство локальных реплик на фиксированной сборке. Измерить ложные Me и потери собственной речи.
-### 45. Modern Remote Diarization v1: `next`
+### 44. Acoustic Me Ownership v1: `done`
+[REFERENCE_INSUFFICIENT](../research/2026-12-24-acoustic-me-ownership-v1.md): на знакомых встречах четыре предложения вернуть Me, на новой ни одного. Для допуска нужны независимые метки и новые встречи. Оба исходных случая остаются открытыми.
+### 45. Modern Remote Diarization v1: `current`
 Сначала эталон, затем сравнение с Coverage v3 при тех же словах. DER/JER только при сплошной разметке; отдельно редкие голоса, смешение и ложные назначения.
-### 46. Local ASR Engine Comparison v1: `later`
+### 46. Local ASR Engine Comparison v1: `next`
 Сравнить whisper.cpp с локальными альтернативами для русского языка. Измерять WER/CER,
 границы, атрибуцию, стоимость и время до текста на одинаковом оборудовании и входе.
 Без достаточного эталона не делать выводов о превосходстве модели.

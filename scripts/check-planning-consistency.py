@@ -626,11 +626,12 @@ def validate_dependencies(nodes: dict, current_goal_id: str) -> None:
         and nodes["product-durable-attributed-transcript-v1"].get("status") == "done"
         and nodes["quality-boundary-centered-asr-recovery-v1"].get("status") == "done"
         and "DO_NOT_PROMOTE" in nodes["quality-boundary-centered-asr-recovery-v1"]["notes"]
-        and nodes["quality-acoustic-me-ownership-v1"].get("status") == "current"
-        and nodes["quality-modern-remote-diarization-v1"].get("status") == "next"
-        and nodes["quality-asr-engine-comparison-v1"].get("status") == "later"
+        and nodes["quality-acoustic-me-ownership-v1"].get("status") == "done"
+        and "REFERENCE_INSUFFICIENT" in nodes["quality-acoustic-me-ownership-v1"]["notes"]
+        and nodes["quality-modern-remote-diarization-v1"].get("status") == "current"
+        and nodes["quality-asr-engine-comparison-v1"].get("status") == "next"
         and nodes["quality-engineering-vocabulary-v1"].get("status") == "later",
-        "preserve prior decisions; test local ownership before voices, ASR and terminology",
+        "preserve the Me evidence limit; compare remote voices before ASR and terminology",
     )
     handoff = nodes["product-reliable-final-handoff-v1"]
     for archived in (

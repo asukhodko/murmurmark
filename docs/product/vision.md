@@ -87,10 +87,11 @@ Coverage v3 after failing precision, speaker-count and minority-recall gates. Fr
 capture closure then isolated the remaining explicit unknown. WavLM plus structural evidence safely
 recovered only 10/547 words and closed `EVIDENCE_BOUND`. The terminal-gate instrument is complete,
 but a pass on the frozen set does not guarantee coherent publication after later edits.
-The [current priority](../project/current-goal.md) is **Acoustic Me Ownership v1**.
-[Selective ASR at joins](../research/2026-12-24-boundary-centered-asr-recovery-v1.md) did not qualify.
-Trace both false local attributions and real local speech removed as echo. Then compare
-remote diarization, local ASR engines and engineering terminology on independent references.
+The [current priority](../project/current-goal.md) is **Modern Remote Diarization v1**.
+At fixed words and times, measure how often voices are merged, split or assigned incorrectly.
+[Local speech vs echo](../research/2026-12-24-acoustic-me-ownership-v1.md) still lacks an independent reference;
+[selective ASR at joins](../research/2026-12-24-boundary-centered-asr-recovery-v1.md) did not qualify.
+Neither experiment changes ordinary transcripts. Local ASR and terminology follow diarization.
 Readers can reopen a [verified historical publication](../project/2026-12-22-durable-attributed-transcript.md)
 after upgrades or audio expiry. Reading it does not refresh evidence, resolve review or authorize export.
 

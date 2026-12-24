@@ -967,19 +967,20 @@ nodes:
     kind: task
     parent: murmurmark-cli
     deps: [quality-boundary-centered-asr-recovery-v1, quality-adaptive-reference-alignment-v1]
-    status: current
+    status: done
     effort: 8
     notes: |
-      На фиксированной сборке проследить слова от первичного ASR до решения о роли и выбранного текста.
-      Выделить случаи, когда эхо оставлено как Me, а реальная локальная речь отброшена как эхо.
-      Защитить короткие ответы и перебивания. Оценивать по независимым встречам, не по похожести текста.
+      REFERENCE_INSUFFICIENT. Из 12 встреч только одна новая, прямой разметки нет.
+      Четыре предложения вернуть Me на знакомых встречах, удалений нет. Штатный выбор ролей сохранён.
+      Для проверки без перенастройки нужны ещё пять встреч и разметка всех шести.
+      Итог: docs/research/2026-12-24-acoustic-me-ownership-v1.md.
 
   quality-modern-remote-diarization-v1:
     title: "Modern Remote Diarization v1"
     kind: task
     parent: murmurmark-cli
     deps: [quality-acoustic-me-ownership-v1, quality-remote-speaker-coverage-v3]
-    status: next
+    status: current
     effort: 8
     notes: |
       Сначала Transcript Quality Benchmark v1: заморозить контроль по встречам и уровни эталона.
@@ -992,7 +993,7 @@ nodes:
     kind: task
     parent: murmurmark-cli
     deps: [quality-modern-remote-diarization-v1]
-    status: later
+    status: next
     effort: 8
     notes: |
       Сравнить whisper.cpp и локальные альтернативы для русского языка при одинаковом
@@ -1079,15 +1080,18 @@ views:
       working:
         title: "Готовая основа"
         nodes: [corpus-regression, quality-transcript-perfection-corpus-v1, quality-residual-transcript-integrity-hardening-v1, quality-remote-speaker-boundary-minority-segmentation-v1, quality-post-segmentation-transcript-rebaseline-v1, quality-capture-continuity-loss-closure-v1, quality-remote-unknown-evidence-recovery-v1, product-speaker-resolved-transcript-terminal-gate-instrument-v1, quality-speaker-bounded-chronology-arbitration-v1, product-one-command-meeting-lifecycle-v1, product-publication-storage-reliability-v1, product-durable-attributed-transcript-v1]
-      current:
-        title: "Принадлежность слов Me"
+      acoustic-result:
+        title: "Принадлежность слов Me: недостаточно эталонов"
         nodes: [quality-acoustic-me-ownership-v1]
-      next:
+      current:
         title: "Разделение голосов remote"
         nodes: [quality-modern-remote-diarization-v1]
+      next:
+        title: "Сравнение локальных движков ASR"
+        nodes: [quality-asr-engine-comparison-v1]
       later:
-        title: "Движки ASR и инженерная лексика"
-        nodes: [quality-asr-engine-comparison-v1, quality-engineering-vocabulary-v1]
+        title: "Инженерная лексика"
+        nodes: [quality-engineering-vocabulary-v1]
       compute-result:
         title: "Кэш и стыки окон ASR: DO_NOT_PROMOTE"
         nodes: [quality-bounded-evidence-compute-v1, quality-boundary-centered-asr-recovery-v1]
@@ -1220,12 +1224,15 @@ views:
       asr-boundary-result:
         title: "Проверка стыков ASR: DO_NOT_PROMOTE"
         nodes: [quality-boundary-centered-asr-recovery-v1]
-      current:
-        title: "Принадлежность слов Me"
+      acoustic-result:
+        title: "Принадлежность слов Me: недостаточно эталонов"
         nodes: [quality-acoustic-me-ownership-v1]
+      current:
+        title: "Разделение голосов remote"
+        nodes: [quality-modern-remote-diarization-v1]
       planned:
-        title: "Голоса, движки и лексика"
-        nodes: [quality-modern-remote-diarization-v1, quality-asr-engine-comparison-v1, quality-engineering-vocabulary-v1]
+        title: "Движки и лексика"
+        nodes: [quality-asr-engine-comparison-v1, quality-engineering-vocabulary-v1]
       unknown:
         title: "Доказанный attribution bound"
         nodes: [quality-capture-continuity-loss-closure-v1, quality-remote-unknown-evidence-recovery-v1]
@@ -1322,8 +1329,8 @@ x:
   exec:
     program:
       nearest_goal: >-
-        Acoustic Me Ownership v1: по двум дорожкам отличать речь у микрофона от эха собеседника. Проверять и ложные Me, и потерю настоящих ответов при одновременной речи.
-      success_by_next_sync: "Заморозить примеры эха, реальных коротких ответов и перебиваний, а также отдельный контроль."
+        Modern Remote Diarization v1: сравнить разделение голосов remote с Coverage v3 на одних и тех же словах и интервалах. Проверить смешение голосов, смену говорящего, короткие реплики и ложные назначения.
+      success_by_next_sync: "Заморозить контроль по целым встречам, указать источники разметки и воспроизвести результат Coverage v3."
     defaults:
       status_progress:
         done: 1.0
@@ -1344,13 +1351,13 @@ x:
           sync_note: "Запись и обработка одной командой. Восстановлены все 73 публикации, попадание в архив не разрешает экспорт."
           next_sync_goal: "Сохранять baseline и frozen corpus неизменными."
       current-quality:
-        title: "Acoustic Me Ownership v1"
-        scope_nodes: [quality-acoustic-me-ownership-v1]
+        title: "Modern Remote Diarization v1"
+        scope_nodes: [quality-modern-remote-diarization-v1]
         kind: main
         mgmt:
           health: yellow
-          sync_note: "После проверки стыков остаются ошибки в обе стороны: ложные Me и потеря речи на этапе выбора роли."
-          next_sync_goal: "Сопоставить две дорожки с решениями о роли и опубликованными словами."
+          sync_note: "Проверка Me завершена без допуска. Покрытие метками remote не измеряет точность голосов."
+          next_sync_goal: "Оценить Coverage v3 по прямой разметке. Отделить неизвестные голоса и случаи без эталона."
       dependent-path:
         title: "Сходимость транскрибации"
         scope_nodes:
@@ -1405,7 +1412,7 @@ x:
         mgmt:
           health: yellow
           sync_note: "Terminal instrument отделяет независимые blockers; word-level localization сократил chronology-ось до 37.14s без transcript mutation."
-          next_sync_goal: "После проверки Me сравнить диаризацию, затем локальные ASR и лексику. Для lexical seed остаются 20 ответов."
+          next_sync_goal: "После сравнения голосов проверить локальные ASR и лексику. Для lexical seed остаются 20 ответов."
     edges:
       - from: working-now
         to: current-quality

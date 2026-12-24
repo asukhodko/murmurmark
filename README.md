@@ -318,7 +318,8 @@ When reopening a [verified historical publication](docs/project/2026-12-22-durab
 `transcript` warns on stderr. Use `outcome` for current restrictions. Reviewed names remain explicit;
 speaker-aware memory and notes are optional derivatives outside the critical product route.
 
-The [current goal](docs/project/current-goal.md) is **Acoustic Me Ownership v1**: distinguish local speech from echo without losing interruptions.
+The [current goal](docs/project/current-goal.md) is **Modern Remote Diarization v1**: compare remote speakers at fixed words and times.
+[Acoustic Me Ownership v1](docs/research/2026-12-24-acoustic-me-ownership-v1.md) lacks independent labels. Meetings still use the existing role decisions.
 [Boundary-Centered ASR Recovery v1](docs/research/2026-12-24-boundary-centered-asr-recovery-v1.md) proposed one insertion across 462 control joins. It is not enabled for meetings.
 [Bounded Evidence Compute](docs/research/2026-12-21-bounded-evidence-compute-v1.md) reduced work on fixed clips only. Production keeps its ASR producer and [median delay before FIR](docs/research/2026-12-21-adaptive-reference-alignment-v1.md).
 Use `murmurmark transcript "$SESSION" --historical --cat` to inspect a [provisional receipt](docs/project/2026-12-21-publication-storage.md) explicitly. [Reading history](docs/contracts/transcript-publication-read-view.md) does not authorize export.
@@ -332,7 +333,7 @@ murmurmark corpus terminal-gate-v1 replay
 The [lexical audit](docs/research/2026-12-22-lexical-seed-lineage-v1.md) traced 24 intervals. [Assisted review](docs/runbooks/human-reviewed-lexical-seed-v1.md) cannot replace blind answers (8/28).
 [Overlap replay](docs/research/2026-12-22-overlap-aware-asr-chunk-reconciliation-v1.md) left all 592 control seams unchanged. Production keeps `prompt_file: null`; Session-Scoped Lexical Context still requires direct truth and multi-session no-regression gates.
 
-Current critical path: Acoustic Me Ownership v1 -> Modern Remote Diarization v1 ->
+Current critical path: Modern Remote Diarization v1 ->
 Local ASR Engine Comparison v1 -> Engineering Vocabulary & Context v1.
 Session-scoped lexical context and the speaker-resolved terminal gate remain blocked on independent evidence.
 
